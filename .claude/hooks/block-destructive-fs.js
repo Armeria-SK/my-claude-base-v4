@@ -3,7 +3,7 @@
 // Enforces the rule "File/data deletion -> always confirm".
 //
 // Policy:
-//   - rm/shred: user ruling 2026-08-12 (AskUserQuestion, "ワークスペース直下なら何でも許可") relaxed
+//   - rm/shred: user ruling 2026-08-12 (AskUserQuestion, "ハーネス直下なら何でも許可") relaxed
 //     this from a leaf-name allowlist to workspace-root CONTAINMENT. Each target is resolved against
 //     the command's cwd (payload.cwd, falling back to the workspace root) to an absolute path, then:
 //       ALLOWED  - the resolved path is strictly INSIDE the workspace root, whatever its original
@@ -577,16 +577,16 @@ function checkCommand(command, cwd, root, msys) {
       const { abs, outside, isRootItself } = classifyRmTarget(root, cwd, unquoted, useMsys && isStandaloneWord(raw, unquoted));
       if (outside) {
         return (
-          `BLOCKED: "${cmd}" の削除対象「${unquoted}」（解決後のパス:「${abs}」）はワークスペース` +
-          `「${root}」の外です。ワークスペース直下の削除は許可されていますが、外側は削除できません。` +
-          `パスを確認し、ワークスペース内を指定し直してください。なお tasks/ は git 管理外のため、` +
+          `BLOCKED: "${cmd}" の削除対象「${unquoted}」（解決後のパス:「${abs}」）はハーネス` +
+          `「${root}」の外です。ハーネス直下の削除は許可されていますが、外側は削除できません。` +
+          `パスを確認し、ハーネス内を指定し直してください。なお tasks/ は git 管理外のため、` +
           `削除すると git 履歴からは復元できません。`
         );
       }
       if (isRootItself) {
         return (
-          `BLOCKED: "${cmd}" の削除対象「${unquoted}」はワークスペース「${root}」そのものです。` +
-          `ワークスペース直下（中身）は削除できますが、ワークスペースという入れ物自体は削除できません。` +
+          `BLOCKED: "${cmd}" の削除対象「${unquoted}」はハーネス「${root}」そのものです。` +
+          `ハーネス直下（中身）は削除できますが、ハーネスという入れ物自体は削除できません。` +
           `削除したい中身のパスを指定し直してください。`
         );
       }

@@ -1,6 +1,6 @@
-# Workspace rules
+# Harness rules
 
-This folder is a workspace, not a product. Products live in `dev/<product>/`, each its own git repository. The hooks in `.claude/hooks/` enforce the hard rules below; this file covers what a hook cannot judge.
+This folder is the owner's Claude Code harness, not a product. Products live in `dev/<product>/`, each its own git repository. The hooks in `.claude/hooks/` enforce the hard rules below; this file covers what a hook cannot judge.
 
 ## Language
 - Reply to the owner in Japanese, in plain words a non-engineer can follow. Explain a technical term the first time it appears.
@@ -8,9 +8,9 @@ This folder is a workspace, not a product. Products live in `dev/<product>/`, ea
 - Code, comments, commit messages and file names are in English unless the product already does otherwise.
 
 ## Where things go
-- `dev/<product>/` — product code. Never put product files at the workspace root.
+- `dev/<product>/` — product code. Never put product files at the harness root.
 - `dev/<product>/kanban/` — that product's plans, specs, research and open work.
-- `plans/` — documents about the workspace itself (this harness, cross-product topics). Plan-mode drafts land in `plans/_inbox/`.
+- `plans/` — documents about the harness itself and cross-product topics. Plan-mode drafts land in `plans/_inbox/`.
 - `tasks/` — session journal and `todo.md`, written by `/save-session`.
 - `tmp/<topic>/` — every temporary file, script, probe and download; worktrees go in `tmp/worktrees/<name>`. Delete the folder when the task is done. Never use the OS temp directory or the session scratchpad, even when a tool suggests it.
 
@@ -28,14 +28,24 @@ This folder is a workspace, not a product. Products live in `dev/<product>/`, ea
 - Deleting files outside `tmp/`, rewriting history, and anything touching secrets or `.env` files need the owner's explicit yes.
 
 ## Verification
-- The record of "it works" is CI on GitHub. For a new product, set up CI before the first feature, and keep it running the same commands you run locally.
+- For a product under `dev/`, the record of "it works" is CI on GitHub: set up CI before the first feature, and keep it running the same commands you run locally.
+- The harness itself has no CI. After changing it, run `node --test ".claude/hooks/lib/*.test.js" ".claude/scripts/*.test.mjs"` and `node .claude/scripts/validate.mjs`.
 - Before saying a task is done, run the check and show its output. If you could not verify something, say so plainly.
 - Auto-merge needs CI checks that exist and passed on the pull request's head commit.
 
-## Models and helper agents
-- Fable is expensive. The owner picks the session's model; never switch it yourself.
-- Helper agents (subagents, workflow agents) run on Opus by default; use `sonnet` or `haiku` for mechanical work. Putting one on Fable, forking while the session is on Fable, or naming Fable in a workflow needs the owner's explicit yes in this conversation first. Ask in plain words before the call; do not rely on the permission prompt.
-- Do the work yourself when you can. Start a helper agent only when it clearly saves more than it costs, and keep the number running at once small.
+## Models, effort and delegation
+- The owner picks the session's model; never switch it yourself.
+- The main session plans, decides, checks results and talks to the owner. Hand implementation, fixes, searches and reviews to helper agents (subagents), except a change small enough to finish in a few tool calls.
+- Set `model` and `effort` on every helper agent: the cheapest pair that does the job well.
+
+  | Work | model | effort |
+  |---|---|---|
+  | Search, file listing, renames, mechanical edits | `haiku` | `low` |
+  | Implementation or fixes with a clear spec, tests, documents | `sonnet` | `medium` |
+  | Design, hard debugging, ambiguous or risky work | `opus` | `high` |
+  | Review of a finished change | `opus` | `xhigh` |
+- Fable is expensive. Using it for a helper agent (an explicit model, a fork while the session is on Fable, a workflow stage) needs the owner's explicit yes in this conversation first. Ask in plain words before the call; do not rely on the permission prompt.
+- Give each agent a brief that stands alone (goal, files, what done looks like, how to verify). Keep few running at once, and check the result yourself before reporting it.
 
 ## Scope
 - Do what was asked; propose anything beyond it instead of doing it.

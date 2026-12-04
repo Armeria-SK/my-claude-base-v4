@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Resolve the workspace root defensively: normalize each candidate (path.resolve absorbs
-// drive-relative forms like "D:workspace" — a real v1 incident class), then walk up
+// drive-relative forms like "D:workspace" — a real incident class), then walk up
 // until a directory containing .claude/ is found. Prevents a malformed cwd from silently
 // planting a tasks/ tree in the wrong place.
 function projectRoot(payload) {
