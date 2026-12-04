@@ -102,6 +102,17 @@ test('shell: reading, searching and commit messages may mention a temp location'
   assert.strictEqual(judge(shell('Get-Content "$env:TEMP\\a.txt" | Select-String error', 'PowerShell'), ENV), null);
 });
 
+test('shell: a pull request title or body may mention a temp location', () => {
+  const body = 'Also catches tmpdir() calls and the $env:LOCALAPPDATA\\Temp form; never writes to /tmp.';
+  const allowed = [
+    'gh pr create --title "stop using /tmp" --body "' + body + '"',
+    'gh pr edit 2 --repo o/r --body "$(cat <<\'EOF\'\n## Fixes\n- ' + body + '\nEOF\n)"',
+    'gh pr comment 3 -b "mktemp is gone"',
+  ];
+  for (const c of allowed) assert.strictEqual(judge(shell(c), ENV), null, c);
+  assert.match(judge(shell('gh run download 5 -D /tmp/artifacts'), ENV) || '', /^BLOCKED: /);
+});
+
 test('shell: a read-only command whose output is redirected into a temp location is blocked', () => {
   assert.match(judge(shell('cat notes.md > /tmp/notes.md'), ENV) || '', /^BLOCKED: /);
   assert.match(judge(shell('git -C D:/x log --oneline >> "$TMPDIR/log.txt"'), ENV) || '', /^BLOCKED: /);

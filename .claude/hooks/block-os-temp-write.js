@@ -83,6 +83,8 @@ const READ_ONLY = new Set([
 ]);
 const READ_ONLY_GIT = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'ls-files', 'rev-parse']);
 const MESSAGE_GIT = new Set(['commit', 'tag', 'merge']);
+// Commands whose quoted arguments are prose (titles, bodies, comments), not paths or code.
+const PROSE_ARGS = new Set(['gh']);
 const INTERPRETERS = new Set(['node', 'python', 'python3', 'py', 'bash', 'sh', 'pwsh', 'powershell', 'deno', 'bun', 'ruby', 'perl']);
 const HARMLESS_SINK = /^(?:\/dev\/null|nul|\$null|&\d)$/i;
 
@@ -108,6 +110,8 @@ function writeRelevantText(seg) {
     // A commit message may talk about temp directories: judge the command without its quoted text.
     if (MESSAGE_GIT.has(sub)) return { text: stripQuotedContent(seg.raw || ''), patterns: ALL_PATTERNS };
   }
+  // A pull request body may talk about temp directories: judge the command without its quoted text.
+  if (PROSE_ARGS.has(seg.cmd)) return { text: stripQuotedContent(seg.raw || ''), patterns: ALL_PATTERNS };
   return { text: seg.raw || seg.cmd + ' ' + args.join(' '), patterns: ALL_PATTERNS };
 }
 
