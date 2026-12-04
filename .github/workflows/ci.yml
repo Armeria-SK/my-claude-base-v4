@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Git Bash on Windows, so every step is the same line on both runners. Naming the shell also turns on -eo pipefail.
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    # The suite took 19 s on the owner's Windows machine (2026-12-04), not yet timed on a runner; 10 leaves room.
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows runs the Windows-path and junction cases that Linux skips; Linux catches what a case-insensitive disk hides.
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: the harness has no dependencies and no install step.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: node --version
+      - run: git --version
+      - name: git identity and default branch (the tests commit in throwaway repositories)
+        run: |
+          git config --global user.name "harness-ci"
+          git config --global user.email "harness-ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: node --test (hooks and scripts; spec to the log, TAP to a file for the count below)
+        run: |
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/test.tap" \
+            ".claude/hooks/lib/*.test.js" ".claude/scripts/*.test.mjs"
+      - name: the whole suite must have run (a glob that matches fewer files would still be green)
+        if: ${{ !cancelled() }}
+        run: |
+          f="$RUNNER_TEMP/test.tap"
+          [ -s "$f" ] || { echo "::error::$f is empty or missing: the test step wrote no report"; exit 1; }
+          count() { sed -nE "s/^# $1 ([0-9]+)\$/\1/p" "$f" | tail -n 1; }
+          tests=$(count tests)
+          echo "tests=$tests pass=$(count pass) fail=$(count fail) skipped=$(count skipped)"
+          [ -n "$tests" ] || { echo "::error::no '# tests <n>' line in $f: the summary of the TAP reporter changed"; exit 1; }
+          # 926 tests ran on 2026-12-04 (skipped ones are counted, so both runners report the same number).
+          # Losing either glob, or the probe file, falls below the floor; raise it as tests are added.
+          floor=850
+          [ "$tests" -ge "$floor" ] || { echo "::error::only $tests tests ran (floor $floor): test files were not picked up"; exit 1; }
+      - name: validate (settings, hook wiring, switches, budgets; it must print its verdict, not just exit 0)
+        if: ${{ !cancelled() }}
+        run: |
+          node .claude/scripts/validate.mjs | tee "$RUNNER_TEMP/validate.txt"
+          grep -qx 'VERDICT: PASS' "$RUNNER_TEMP/validate.txt" || { echo "::error::validate printed no PASS verdict"; exit 1; }
