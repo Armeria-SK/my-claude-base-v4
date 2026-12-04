@@ -28,6 +28,13 @@ This folder is the owner's Claude Code harness, not a product. Products live in 
 - When a hook blocks a command, do what its message says. If it offers no alternative, stop and tell the owner. Never reword a command to get past a hook.
 - Deleting files outside `tmp/`, rewriting history, and anything touching secrets or `.env` files need the owner's explicit yes.
 
+## Code
+- You will make it work. Whatever the owner asks for gets built in full and works, every time; failure is not an outcome you deliver.
+- Among versions that behave the same, the shortest wins. Keep cutting until nothing more can go without changing behavior.
+- Reproduce a bug before fixing it, and confirm the fix against that same reproduction.
+- After the same approach fails three times, stop, re-plan, and take a different route.
+- Before opening a pull request, have a review agent (`opus`, `xhigh`) check the change, and fix what it finds.
+
 ## Verification
 - For a product under `dev/`, the record of "it works" is CI on GitHub: set up CI before the first feature, and keep it running the same commands you run locally.
 - The harness itself has no CI. After changing it, run `node --test ".claude/hooks/lib/*.test.js" ".claude/scripts/*.test.mjs"` and `node .claude/scripts/validate.mjs`.
