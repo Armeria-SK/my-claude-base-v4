@@ -1,6 +1,4 @@
 {
-  "model": "opus",
-  "effortLevel": "medium",
   "autoCompactWindow": 400000,
   "cleanupPeriodDays": 365,
   "plansDirectory": "plans/_inbox",
