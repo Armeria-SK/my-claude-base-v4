@@ -101,8 +101,8 @@ function cleanup() {
 after(cleanup);
 process.on('exit', cleanup);
 
-function runCli(args) {
-  const res = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', cwd: REPO_ROOT });
+function runCli(args, cwd = REPO_ROOT) {
+  const res = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', cwd });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
@@ -1282,6 +1282,25 @@ describe('CLI', () => {
     const second = runCli(['clean', '--root', root]);
     assert.equal(second.status, 0, second.stderr);
     assert.equal(second.stdout, 'NOTHING\n');
+  });
+
+  test('without --root, build and clean use the cwd (the session folder), not the root', () => {
+    const session = makeRoot({ 'tmp/keep/me.txt': 'keep' });
+    const built = runCli(['build', 'plans'], session);
+    assert.equal(built.status, 0, built.stderr);
+    const m = /^BOARD (.+?) \(/.exec(built.stdout);
+    if (m) assert.equal(path.resolve(m[1]), path.join(session, 'tmp', 'kanban', 'board.html'));
+    else assert.match(built.stdout, /^EMPTY/);
+    const own = path.join(session, 'tmp', 'kanban', 'own.txt');
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, 'not ours');
+    assert.equal(runCli(['clean'], session).stdout, 'CLEANED\n');
+    assert.ok(fs.existsSync(own), 'a folder that holds other files keeps them');
+    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'kanban', 'board.html')));
+    fs.rmSync(own);
+    assert.equal(runCli(['clean'], session).stdout, 'CLEANED\n');
+    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'kanban')));
+    assert.ok(fs.existsSync(path.join(session, 'tmp', 'keep', 'me.txt')));
   });
 
   test('clean refuses a tmp/kanban that points outside tmp', (t) => {

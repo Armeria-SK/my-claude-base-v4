@@ -7,6 +7,8 @@
 //   node .claude/scripts/kanban.mjs list  [<product>|plans] [--root <dir>] [--json]
 //   node .claude/scripts/kanban.mjs clean [--root <dir>]
 //
+// build/clean use <cwd>/tmp/kanban/ (the session's folder), or <root>/tmp/kanban/ with --root.
+//
 // Node built-ins only. Importing this module has no side effects; the CLI runs
 // only when the file is executed directly.
 
@@ -1444,7 +1446,7 @@ const USAGE = [
   '使い方:',
   '  node .claude/scripts/kanban.mjs build [<製品名>|plans] [--root <dir>] [--out <file>]   残タスクの一覧ページを作る',
   '  node .claude/scripts/kanban.mjs list  [<製品名>|plans] [--root <dir>] [--json]         残タスクを文字で出す',
-  '  node .claude/scripts/kanban.mjs clean [--root <dir>]                             tmp/kanban/ を消す',
+  '  node .claude/scripts/kanban.mjs clean [--root <dir>]                             tmp/kanban/board.html を消す（--root が無ければ今いるフォルダ）',
 ].join('\n');
 
 export function defaultRoot() {
@@ -1478,7 +1480,7 @@ function parseArgs(argv) {
 }
 
 function runBuild(args, root, io) {
-  const defaultOut = path.join(root, 'tmp', 'kanban', 'board.html');
+  const defaultOut = path.join(args.tmpBase, 'tmp', 'kanban', 'board.html');
   const model = buildModel(scan(root, args.product), { root });
   if (model.totals.open === 0) {
     if (args.out === undefined) fs.rmSync(defaultOut, { force: true });
@@ -1513,8 +1515,8 @@ function runList(args, root, io) {
   return 0;
 }
 
-function runClean(root, io) {
-  const tmpDir = path.join(root, 'tmp');
+function runClean(base, io) {
+  const tmpDir = path.join(base, 'tmp');
   const target = path.join(tmpDir, 'kanban');
   try {
     fs.lstatSync(target);
@@ -1522,7 +1524,7 @@ function runClean(root, io) {
     io.out('NOTHING');
     return 0;
   }
-  // Delete only what really lives inside <root>/tmp/ (a link pointing elsewhere is refused).
+  // Delete only what really lives inside <base>/tmp/ (a link pointing elsewhere is refused).
   let rel;
   try {
     rel = path.relative(fs.realpathSync(tmpDir), fs.realpathSync(target));
@@ -1532,7 +1534,9 @@ function runClean(root, io) {
   if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new KanbanError(`tmp/kanban が ${toPosix(tmpDir)} の外を指しているため消しませんでした。`);
   }
-  fs.rmSync(target, { recursive: true, force: true });
+  // <base> may be any session folder, so remove only the board, and the folder only if it is then empty.
+  fs.rmSync(path.join(target, 'board.html'), { force: true });
+  if (fs.readdirSync(target).length === 0) fs.rmdirSync(target);
   io.out('CLEANED');
   return 0;
 }
@@ -1553,10 +1557,13 @@ export function main(argv, io = CONSOLE_IO) {
     return 2;
   }
   const root = args.root === undefined ? defaultRoot() : path.resolve(args.root);
+  // The board goes under the session's own folder (the cwd): the app's browser runs a page's
+  // scripts only for files inside the session's folders, and a worktree session is not the root.
+  args.tmpBase = args.root === undefined ? process.cwd() : root;
   try {
     if (args.cmd === 'build') return runBuild(args, root, io);
     if (args.cmd === 'list') return runList(args, root, io);
-    return runClean(root, io);
+    return runClean(args.tmpBase, io);
   } catch (error) {
     io.err(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
     return 1;

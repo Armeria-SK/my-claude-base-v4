@@ -35,4 +35,4 @@ disable-model-invocation: true
 5. 通ったらマージする: `node "<ルート>/.claude/scripts/auto-merge.mjs" merge <product> <PR#> <head-sha>`。`<head-sha>` には、通った check の `head:` の行にある 40 文字をそのまま使う。`gh pr merge` は使わない。`gh api` やアプリのツールでのマージもしない。
 6. チェックがまだ動いているときは、何度も調べ直さない。`gh pr checks <PR#> --watch`（製品のフォルダで実行するか、`--repo <owner>/<repo>` を付ける）をバックグラウンドで 1 回動かして終わるのを待つか、あとで戻ってくる。終わったら 4 からやり直す。
 7. CI が失敗したときは、失敗したログを読み、同じブランチで直して push し、新しい先頭のコミットのチェックを待つ。チェックを消したり弱めたりして通すことはしない。直しても通らないことが 3 回続いたら、止めてオーナーに聞く。
-8. マージできたら、手元の main を最新にする: `git -C <製品の絶対パス> fetch origin` のあと `git -C <製品の絶対パス> merge --ff-only origin/main`（製品のフォルダが main ブランチにいるときだけ。既定のブランチが master なら `origin/master`）。worktree を使っていたら、その worktree を削除する。
+8. マージできたら、手元の main を最新にする: `git -C <製品の絶対パス> fetch origin` のあと `git -C <製品の絶対パス> merge --ff-only origin/main`（製品のフォルダが main ブランチにいるときだけ。既定のブランチが master なら `origin/master`）。main を守るフックが通すのはこの形だけ（足してよい印は `-q` のみ。`git pull`、他の印、`2>&1` などの出力の付け替えを足すと止められる）。worktree を使っていたら、その worktree を削除する。

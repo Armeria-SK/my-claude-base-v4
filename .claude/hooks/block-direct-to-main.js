@@ -36,7 +36,7 @@
 //   catch-up (ruling 2026-08-06 Q2). This is the ONLY exception to "merge/pull/rebase always blocked
 //   on a protected branch" and it is narrowly scoped on purpose (see isFastForwardCatchUp() below):
 //   the subcommand must be exactly `merge` (not `pull`/`rebase` — those stay fully blocked even with
-//   `--ff-only`), `--ff-only` must be the ONLY flag present, there must be exactly one positional
+//   `--ff-only`), `--ff-only` must be present with no other flag except `-q`/`--quiet`, there must be exactly one positional
 //   argument, and that argument must be textually identical to the branch's own configured upstream
 //   (`git rev-parse --abbrev-ref --symbolic-full-name @{u}`) — not merely something that looks like
 //   it. Any deviation (a different ref, an extra flag, an extra positional, a different subcommand)
@@ -255,17 +255,18 @@ function trackedUpstream(cwd) {
 // tracked upstream is the legitimate post-PR-merge local catch-up, and is allowed even while sitting
 // on a protected branch. Every other merge/pull/rebase form stays blocked. Requires ALL of:
 //   - subcommand is `merge` (not `pull`/`rebase`)
-//   - `--ff-only` is present, and it is the ONLY flag in the invocation (rules out `--no-ff`,
-//     `--squash`, `-s <strategy>`, `-q`, or anything else that could change semantics or interact
-//     with `--ff-only` in ways not analyzed here)
+//   - `--ff-only` is present, and the only other flags are `-q` / `--quiet` (output only; rules
+//     out `--no-ff`, `--squash`, `-s <strategy>`, or anything else that could change semantics or
+//     interact with `--ff-only` in ways not analyzed here)
 //   - exactly one positional argument (the merge target)
 //   - that positional is textually identical to the branch's configured `@{u}` — not just a ref
 //     that happens to look similar (e.g. a same-named local branch, or a different remote branch)
+const QUIET_FF_FLAGS = new Set(['--ff-only', '-q', '--quiet']);
 function isFastForwardCatchUp(sub, rest, repoPath) {
   if (sub !== 'merge') return false;
   const flags = rest.filter((a) => a.startsWith('-'));
   const positionals = rest.filter((a) => !a.startsWith('-') && a !== '');
-  if (flags.length !== 1 || flags[0] !== '--ff-only') return false;
+  if (!flags.includes('--ff-only') || !flags.every((f) => QUIET_FF_FLAGS.has(f))) return false;
   if (positionals.length !== 1) return false;
   const upstream = trackedUpstream(repoPath);
   return upstream !== null && positionals[0] === upstream;
