@@ -1,0 +1,24 @@
+# Session records (journal / todo): the disk is the store. Created on demand by /save-session.
+/tasks/
+
+# Scratch work. Everything here is deleted once the task that needed it is done.
+/tmp/
+
+# Workspace documents: plans/ is its own local-only git repository (never pushed).
+/plans/
+
+# Products: each dev/<product>/ is its own git repository.
+/dev/
+/assets/
+
+# Local MCP config
+.mcp.json
+
+# Local state of the harness
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/scripts/node_modules/
+
+# Owner switches (written only when the owner types /env-copy on or /auto-merge on)
+.claude/env-copy.json
+.claude/auto-merge.json
