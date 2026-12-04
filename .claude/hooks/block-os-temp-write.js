@@ -14,6 +14,8 @@
 
 const os = require('os');
 const path = require('path');
+const { segments, stripHeredocs, stripQuotedContent } = require('./lib/parse-cmd');
+const { findSubcmdIndex } = require('./lib/git-parse');
 
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
@@ -51,19 +53,69 @@ function advice(root) {
 }
 
 // Shell text that names an OS temp location. Each pattern requires the location to start a path
-// token, so a workspace path such as D:/work/tmp/x or ./tmp/x never matches.
+// token, so a workspace path such as D:/work/tmp/x or ./tmp/x never matches. Backslashes are
+// turned into slashes before matching.
 const TOKEN_START = '(?:^|[\\s"\'=>(|;&`])';
-const SHELL_TEMP_PATTERNS = [
+const PATH_PATTERNS = [
   new RegExp(TOKEN_START + '/(?:var/)?tmp(?:[/\\s"\');|&]|$)'),
   /\$\{?(?:TMPDIR|TEMP|TMP)\b/,
   /\$env:(?:TEMP|TMP)\b/i,
   /%(?:TEMP|TMP)%/i,
-  /[\\/]AppData[\\/]Local[\\/]Temp(?:[\\/\s"']|$)/i,
+  /\/AppData\/Local\/Temp(?:[/\s"';|&)]|$)/i,
+  /\$\{?env:LOCALAPPDATA\}?\/+Temp\b/i,
+];
+// Calls that create or locate a temp file from code.
+const CODE_PATTERNS = [
   /\bmktemp\b/,
   /\bNew-TemporaryFile\b/i,
   /\bGetTemp(?:Path|FileName)\b/i,
-  /\b(?:os\.tmpdir|tempfile\.(?:mkdtemp|mkstemp|gettempdir|NamedTemporaryFile|TemporaryDirectory))\b/,
+  /\btmpdir\s*\(/,
+  /\btempfile\.(?:mkdtemp|mkstemp|gettempdir|NamedTemporaryFile|TemporaryDirectory)\b/,
 ];
+const ALL_PATTERNS = [...PATH_PATTERNS, ...CODE_PATTERNS];
+
+// Commands that only read. Naming a temp location in one of these is harmless (searching the code
+// for "mktemp", reading a log a tool left there); only where their output is redirected matters.
+const READ_ONLY = new Set([
+  'grep', 'egrep', 'fgrep', 'rg', 'findstr', 'cat', 'head', 'tail', 'less', 'more', 'ls', 'dir',
+  'type', 'wc', 'stat', 'file', 'test', 'sort', 'uniq',
+  'get-content', 'gc', 'select-string', 'sls', 'get-childitem', 'gci', 'get-item', 'test-path',
+]);
+const READ_ONLY_GIT = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'ls-files', 'rev-parse']);
+const MESSAGE_GIT = new Set(['commit', 'tag', 'merge']);
+// Commands whose quoted arguments are prose (titles, bodies, comments), not paths or code.
+const PROSE_ARGS = new Set(['gh']);
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'py', 'bash', 'sh', 'pwsh', 'powershell', 'deno', 'bun', 'ruby', 'perl']);
+const HARMLESS_SINK = /^(?:\/dev\/null|nul|\$null|&\d)$/i;
+
+// Where a segment's output is redirected to (targets other than /dev/null and friends).
+function redirectTargets(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const m = /^\d*>{1,2}(.*)$/.exec(args[i]);
+    if (!m) continue;
+    const target = m[1] || args[i + 1] || '';
+    if (target && !HARMLESS_SINK.test(target)) out.push(target);
+  }
+  return out;
+}
+
+// The part of one command segment that can send a write to a temp location.
+function writeRelevantText(seg) {
+  const args = seg.args || [];
+  if (READ_ONLY.has(seg.cmd)) return { text: redirectTargets(args).join(' '), patterns: PATH_PATTERNS };
+  if (seg.cmd === 'git') {
+    const sub = args[findSubcmdIndex(args)];
+    if (READ_ONLY_GIT.has(sub)) return { text: redirectTargets(args).join(' '), patterns: PATH_PATTERNS };
+    // A commit message may talk about temp directories: judge the command without its quoted text.
+    if (MESSAGE_GIT.has(sub)) return { text: stripQuotedContent(seg.raw || ''), patterns: ALL_PATTERNS };
+  }
+  // A pull request body may talk about temp directories: judge the command without its quoted text.
+  if (PROSE_ARGS.has(seg.cmd)) return { text: stripQuotedContent(seg.raw || ''), patterns: ALL_PATTERNS };
+  return { text: seg.raw || seg.cmd + ' ' + args.join(' '), patterns: ALL_PATTERNS };
+}
+
+
 
 // Returns null to allow, or the reason string to block.
 function judge(payload, env = process.env) {
@@ -88,12 +140,30 @@ function judge(payload, env = process.env) {
     const command = String(input.command || '');
     if (!command) return null;
     // Drop every mention of the workspace itself first, so a workspace that lives under a temp
-    // directory does not trip the patterns below.
-    let text = command.replace(/\\/g, '/');
-    if (root.length > 3) text = text.split(new RegExp(escapeRe(root), 'i')).join('WORKSPACE_ROOT');
-    if (SHELL_TEMP_PATTERNS.some((re) => re.test(text))) {
-      return 'BLOCKED: this command uses the OS temp directory. ' + advice(root);
+    // directory does not trip the patterns.
+    const clean = (t) => {
+      const s = String(t).replace(/\\/g, '/');
+      return root.length > 3 ? s.split(new RegExp(escapeRe(root), 'i')).join('WORKSPACE_ROOT') : s;
+    };
+    const hit = (t, patterns) => patterns.some((re) => re.test(clean(t)));
+    const blocked = 'BLOCKED: this command uses the OS temp directory. ' + advice(root);
+
+    let segs = [];
+    try {
+      segs = segments(command);
+    } catch {}
+    // Could not be split into commands: judge the text as a whole.
+    if (segs.length === 0) return hit(command, ALL_PATTERNS) ? blocked : null;
+    // What the splitter leaves out (a bare assignment such as F=$(mktemp)) is judged too.
+    let rest = stripHeredocs(command);
+    for (const seg of segs) {
+      const { text, patterns } = writeRelevantText(seg);
+      if (text && hit(text, patterns)) return blocked;
+      if (seg.raw) rest = rest.replace(seg.raw, ' ');
     }
+    if (hit(rest, ALL_PATTERNS)) return blocked;
+    // Code fed to an interpreter through a heredoc is not in the segments: judge the whole text.
+    if (/<</.test(command) && segs.some((s) => INTERPRETERS.has(s.cmd)) && hit(command, ALL_PATTERNS)) return blocked;
     return null;
   }
 

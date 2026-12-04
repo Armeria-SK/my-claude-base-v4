@@ -18,7 +18,7 @@ disable-model-invocation: true
 1. 引数（`$ARGUMENTS`）が `on` のとき: **自分では何もしない。スイッチのファイルを書かない・作らない。**
    - オーナーが入力欄に `/env-copy on` とそのまま打った場合は、`owner-mode-on.js` フック（UserPromptExpansion）がすでに `.claude/env-copy.json`（git 管理外）に `{ "enabled": true }` を書いている。`node "<ルート>/.claude/scripts/env-copy.mjs" status` を 1 回実行して、オンになったことを伝えるだけにする。
    - status がオフのままなら、そのことをオーナーに伝えて、もう一度自分で `/env-copy on` と打ってもらう。**フック（`owner-mode-on.js`）を自分で動かすことは絶対にしない**（それはオーナーの代わりにスイッチを入れることになる）。
-2. 引数が `off` / `status` / なしのとき: `node "<ワークスペースのルート>/.claude/scripts/env-copy.mjs" <off|status>` を 1 回実行する（引数なしは `status`）。
+2. 引数が `off` / `status` / なしのとき: `node "<ハーネスのルート>/.claude/scripts/env-copy.mjs" <off|status>` を 1 回実行する（引数なしは `status`）。
    - **必ず絶対パスで呼ぶ**。相対パスで呼ぶと、worktree の中にいるときに worktree 側のファイルを触ってしまう。
 3. 出力をそのまま平易な日本語で伝える: 今オンかオフか。`off` はファイルを消すだけ。
    - ファイルが壊れていると、スイッチはオフ扱いになり、出力に理由が出る。オーナーが `/env-copy on` と打って書き直すか、`off` で消す。

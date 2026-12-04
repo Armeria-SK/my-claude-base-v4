@@ -20,7 +20,7 @@
 // hiragana / katakana / kanji. Only the first JUDGE_MAX_CHARS characters of the reply are judged:
 // the path pattern is quadratic on a long run without a slash (100k characters took 7 s).
 //
-// Log: <CLAUDE_PROJECT_DIR>/tasks/reply-language-log.jsonl, flagged replies only, at most
+// Log: <CLAUDE_PROJECT_DIR>/.claude/logs/reply-language.jsonl, flagged replies only, at most
 // LOG_MAX_LINES lines. The root is the CLAUDE_PROJECT_DIR environment variable only — never the
 // payload's cwd, which follows `cd` and would put the log inside a product repo. No variable -> no log.
 //
@@ -41,7 +41,7 @@ const MIN_JAPANESE_SHARE = 0.2;
 const JUDGE_MAX_CHARS = 20000;
 const LOG_MAX_LINES = 500;
 const LOG_HEAD_CHARS = 80;
-const LOG_REL = path.join('tasks', 'reply-language-log.jsonl');
+const LOG_REL = path.join('.claude', 'logs', 'reply-language.jsonl');
 
 const BLOCK_REASON =
   '持ち主への返事が英語になっています。同じ内容を日本語で書き直してください（コード・識別子は英語のまま）。' +

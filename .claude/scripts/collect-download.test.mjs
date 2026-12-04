@@ -91,9 +91,16 @@ describe('collect-download', { concurrency: true }, () => {
     const src = path.join(dl, 'ChatGPT Image grow.png');
     fs.writeFileSync(src, PNG);
     const to = path.join(out, 'hero.png');
-    const appends = [300, 600, 900, 1200].map((ms) => [ms, () => fs.appendFileSync(src, Buffer.alloc(1000, 4))]);
-    const r = await run(['--since', since, '--to', to, '--dir', dl, '--timeout', '10'], appends);
-    assert.strictEqual(r.status, 0, r.stderr);
+    // Runs in this process, not as a child: the appends and the collector's polls then share one
+    // timer queue and fire in due-time order, so a stalled machine cannot let two polls pass before
+    // the first append (as a child process it did on a busy CI runner and moved the 72-byte file).
+    const timers = [300, 600, 900, 1200].map((ms) => setTimeout(() => fs.appendFileSync(src, Buffer.alloc(1000, 4)), ms));
+    try {
+      const r = await collect({ dir: dl, match: 'ChatGPT Image*', since, timeout: 10, to, findOnly: false });
+      assert.strictEqual(r.line, `MOVED ${src} -> ${to} (${PNG.length + 4000} bytes, png)`);
+    } finally {
+      timers.forEach(clearTimeout);
+    }
     assert.strictEqual(fs.statSync(to).size, PNG.length + 4000);
   });
 

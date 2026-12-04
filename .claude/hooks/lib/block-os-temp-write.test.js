@@ -62,22 +62,61 @@ test('shell: commands that name an OS temp location are blocked', () => {
     'node build.js > /tmp/out.log',
     'cp a.txt /tmp/',
     'cd /tmp && ls',
-    'ls /var/tmp/x',
+    'mkdir /var/tmp/x',
     'echo hi > "$TMPDIR/x.txt"',
     'echo hi > ${TEMP}/x.txt',
     'F=$(mktemp) && echo $F',
     'mktemp -d',
-    'type C:\\Users\\me\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\a.txt',
+    'cp a.txt C:\\Users\\me\\AppData\\Local\\Temp\\claude\\s\\1\\scratchpad\\a.txt',
+    'cd ~/AppData/Local/Temp; echo 1 > a',
     'python -c "import tempfile; print(tempfile.mkdtemp())"',
+    'node -e "require(\'fs\').writeFileSync(require(\'os\').tmpdir()+\'/a\',\'1\')"',
+    'git -C D:/x commit -m "msg" && cp a.txt /tmp/a.txt',
+    'git worktree add /tmp/wt -b x',
+    "node - <<'EOF'\nconst os = require('os');\nrequire('fs').writeFileSync(os.tmpdir() + '/a', '1');\nEOF",
   ];
   for (const c of blocked) assert.match(judge(shell(c), ENV) || '', /^BLOCKED: /, c);
   const ps = [
     'Set-Content -Path "$env:TEMP\\x.txt" -Value 1',
+    'New-Item "$env:LOCALAPPDATA\\Temp\\x.txt"',
     'New-TemporaryFile',
     '[System.IO.Path]::GetTempPath()',
     'Copy-Item a.txt %TEMP%\\a.txt',
   ];
   for (const c of ps) assert.match(judge(shell(c, 'PowerShell'), ENV) || '', /^BLOCKED: /, c);
+});
+
+test('shell: reading, searching and commit messages may mention a temp location', () => {
+  const allowed = [
+    'rg "os.tmpdir" dev/app | head -5',
+    'grep -rn mktemp .claude',
+    'git grep -n "/tmp/" -- src',
+    'git -C D:/x commit -m "stop writing to /tmp"',
+    'git -C D:/x commit --message="no more mktemp" -q',
+    'cat C:/Users/me/AppData/Local/Temp/tool/out.txt',
+    'ls /var/tmp/x',
+    'tail -n 20 /tmp/build.log 2>/dev/null',
+    'cat /tmp/build.log > tmp/logs/build.log',
+  ];
+  for (const c of allowed) assert.strictEqual(judge(shell(c), ENV), null, c);
+  assert.strictEqual(judge(shell('Get-Content "$env:TEMP\\a.txt" | Select-String error', 'PowerShell'), ENV), null);
+});
+
+test('shell: a pull request title or body may mention a temp location', () => {
+  const body = 'Also catches tmpdir() calls and the $env:LOCALAPPDATA\\Temp form; never writes to /tmp.';
+  const allowed = [
+    'gh pr create --title "stop using /tmp" --body "' + body + '"',
+    'gh pr edit 2 --repo o/r --body "$(cat <<\'EOF\'\n## Fixes\n- ' + body + '\nEOF\n)"',
+    'gh pr comment 3 -b "mktemp is gone"',
+  ];
+  for (const c of allowed) assert.strictEqual(judge(shell(c), ENV), null, c);
+  assert.match(judge(shell('gh run download 5 -D /tmp/artifacts'), ENV) || '', /^BLOCKED: /);
+});
+
+test('shell: a read-only command whose output is redirected into a temp location is blocked', () => {
+  assert.match(judge(shell('cat notes.md > /tmp/notes.md'), ENV) || '', /^BLOCKED: /);
+  assert.match(judge(shell('git -C D:/x log --oneline >> "$TMPDIR/log.txt"'), ENV) || '', /^BLOCKED: /);
+  assert.match(judge(shell('Get-Content a.txt > $env:TEMP\\a.txt', 'PowerShell'), ENV) || '', /^BLOCKED: /);
 });
 
 test('shell: workspace tmp and ordinary commands are allowed', () => {

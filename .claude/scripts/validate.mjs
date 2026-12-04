@@ -18,9 +18,9 @@ const CLAUDE_MD_MAX_CHARS = 6000;
 const RULES_MAX_CHARS = 6000;
 const SWITCH_COMMANDS = ['env-copy', 'auto-merge'];
 // Local state that must never reach the repository (a committed switch file would switch it on in every clone).
-const GITIGNORE_LINES = ['/tasks/', '/tmp/', '/plans/', '/dev/', '.claude/env-copy.json', '.claude/auto-merge.json'];
+const GITIGNORE_LINES = ['.claude/logs/', '/tmp/', '/plans/', '/dev/', '.claude/env-copy.json', '.claude/auto-merge.json'];
 // Machinery that v4 removed. This script is the only file allowed to spell these names.
-const REMOVED = ['fable-mode', 'enforce-model-tier', 'quality-loop', 'CLAUDE.md §', 'planner-deep', 'reviewer-deep', 'lessons-archive', 'deviations.md'];
+const REMOVED = ['fable-mode', 'enforce-model-tier', 'quality-loop', 'CLAUDE.md §', 'planner-deep', 'reviewer-deep', 'lessons-archive', 'deviations.md', 'tasks/todo', 'LATEST SESSION REPORT'];
 
 const read = (p) => fs.readFileSync(p, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
 const stat = (p) => { try { return fs.statSync(p); } catch { return null; } };

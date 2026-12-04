@@ -149,7 +149,7 @@ function checkCommand(command, cwd, root, toolName) {
   const shown = wtRoot.split(path.sep).join('/');
   const msys = process.platform === 'win32' && toolName === 'Bash';
   const pieces = splitCommand(stripHeredocs(command), toolName === 'PowerShell' ? '`' : '\\');
-  const hint = `worktree は必ずワークスペース直下の「${shown}/<名前>」に作ってください（このリポジトリも dev/<product>/ も同じ）。`;
+  const hint = `worktree は必ずハーネス直下の「${shown}/<名前>」に作ってください（このリポジトリも dev/<product>/ も同じ）。`;
 
   const toNative = (p) => (msys ? msysToWin(p) : p);
   const segs = pieces.flatMap((p) => segments(p));

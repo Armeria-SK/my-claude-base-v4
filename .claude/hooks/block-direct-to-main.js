@@ -149,7 +149,7 @@ const GH_MERGE_MESSAGE =
   'マージはユーザーに任せてください（`gh pr view --web` で開けます）。\n' +
   '例外はひとつだけです: 自動マージの切り替え（/auto-merge）がオンの間、先頭コミットに CI のチェックがあり、すべて通っている製品（dev/<product>）の PR は、' +
   '`node "<root>/.claude/scripts/auto-merge.mjs" merge <product> <PR番号> <先頭コミットの sha>` でだけマージできます。' +
-  'それ以外（この作業場そのものの PR、切り替えがオフのとき）は、これまでどおりユーザーがマージします。';
+  'それ以外（このハーネスそのものの PR、切り替えがオフのとき）は、これまでどおりユーザーがマージします。';
 
 function ghBaseMessage(sub, base) {
   return (

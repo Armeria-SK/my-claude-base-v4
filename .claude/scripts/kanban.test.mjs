@@ -161,6 +161,73 @@ function syntheticModel({ count, titleLength = 20, detailLength = 0, perFile = 1
 // Parsing
 // ---------------------------------------------------------------------------
 
+describe('progress note', () => {
+  const parse = (lines) => parseTasks(lines.join('\n')).tasks;
+
+  test('is read from the line beneath, with or without a bullet, either colon', () => {
+    const tasks = parse([
+      '- [ ] bullet',
+      '  - 途中: 国内分は実装済み',
+      '- [ ] star',
+      '  * 途中：全角のコロン',
+      '- [ ] plain',
+      '    途中:   字下げだけ  ',
+      '- [ ] none',
+      '  just detail',
+    ]);
+    assert.deepEqual(
+      tasks.map((t) => t.progress),
+      ['国内分は実装済み', '全角のコロン', '字下げだけ', ''],
+    );
+    assert.equal(tasks[0].detail, '', 'the note line is not repeated in the detail');
+    assert.equal(tasks[3].detail, 'just detail');
+  });
+
+  test('is found after other detail lines, and the other detail stays', () => {
+    const [task] = parse(['- [ ] t', '  some detail', '  - 途中: next', '  more detail']);
+    assert.equal(task.progress, 'next');
+    assert.equal(task.detail, 'some detail\nmore detail');
+  });
+
+  test('is not attached after a blank line or at equal or lesser indentation', () => {
+    const tasks = parse([
+      '- [ ] blank before',
+      '',
+      '  - 途中: after a blank',
+      '- [ ] equal',
+      '- 途中: same level',
+      '  - [ ] nested equal',
+      '  - 途中: same level as the nested task',
+      '- [ ] heading',
+      '## H',
+      '  - 途中: after a heading',
+      '- [ ] no text',
+      '  - 途中:',
+    ]);
+    assert.deepEqual(
+      tasks.map((t) => [t.text, t.progress]),
+      [
+        ['blank before', ''],
+        ['equal', ''],
+        ['nested equal', ''],
+        ['heading', ''],
+        ['no text', ''],
+      ],
+    );
+  });
+
+  test('a note under a child task belongs to the child only', () => {
+    const tasks = parse(['- [ ] parent', '  - [ ] child', '    - 途中: child note']);
+    assert.deepEqual(
+      tasks.map((t) => [t.text, t.progress]),
+      [
+        ['parent', ''],
+        ['child', 'child note'],
+      ],
+    );
+  });
+});
+
 describe('parseTasks', () => {
   test('importing the module does not run the CLI', () => {
     assert.equal(process.exitCode ?? 0, 0);
@@ -502,6 +569,35 @@ describe('scan and buildModel', () => {
     assert.deepEqual(scan(root), scanned);
   });
 
+  test('collects plans as the first group, skipping _inbox, _archive and dot folders', () => {
+    const root = makeRoot({
+      ...tree,
+      'plans/harness.md': '- [ ] harness task\n  - 途中: half way\n- [x] harness done\n',
+      'plans/topic/deep.md': '- [ ] deep plan task\n',
+      'plans/_inbox/draft.md': '- [ ] draft task\n',
+      'plans/topic/_inbox/keep.md': '- [ ] nested inbox is an ordinary folder\n',
+      'plans/_archive/old.md': '- [ ] archived plan\n',
+      'plans/.git/x.md': '- [ ] dot\n',
+    });
+    const scanned = scan(root);
+    assert.deepEqual(
+      scanned.map((g) => g.name),
+      ['plans', 'alpha', 'beta'],
+    );
+    assert.deepEqual(
+      scanned[0].files.map((f) => f.path),
+      ['plans/harness.md', 'plans/topic/_inbox/keep.md', 'plans/topic/deep.md'],
+    );
+    const only = scan(root, 'plans');
+    assert.deepEqual(only, [scanned[0]]);
+    assert.equal(only[0].files[0].tasks[0].progress, 'half way');
+    const model = buildModel(only, { root });
+    assert.deepEqual(model.totals, { open: 3, done: 1, files: 3, products: 1 });
+    assert.equal(model.products[0].name, 'plans');
+    assert.equal(model.products[0].files[0].tasks[0].progress, 'half way');
+    assert.deepEqual(scan(makeRoot({ 'readme.md': 'x' }), 'plans'), []);
+  });
+
   test('narrows to one product and rejects unknown or unsafe names', () => {
     const root = makeRoot(tree);
     const only = scan(root, 'alpha');
@@ -586,6 +682,7 @@ describe('scan and buildModel', () => {
       size: '',
       date: '',
       extra: '',
+      progress: '',
       detail: '',
     });
     // generatedAt defaults to "now" as an ISO string.
@@ -714,6 +811,23 @@ describe('renderHtml and fitBoard', () => {
     const html = renderHtml(model);
     assert.deepEqual(JSON.parse(dataBlock(html)), model);
     assert.equal(allTasks(model)[0].title, hostileTitle);
+  });
+
+  test('the badge shows the note through textContent, escaped in the data', () => {
+    const model = smallModel();
+    const hostile = 'x</script><b>&amp;</b>';
+    allTasks(model)[1].progress = hostile;
+    const html = renderHtml(model);
+    const data = dataBlock(html);
+    assert.ok(!/[<>&]/.test(data));
+    assert.ok(data.includes('x\\u003c/script\\u003e\\u003cb\\u003e\\u0026amp;'));
+    assert.equal(JSON.parse(data).products[0].files[0].tasks[1].progress, hostile);
+    const code = inlineScript(html);
+    assert.ok(code.includes("make('span', 'badge prog', '途中')"));
+    assert.ok(code.includes("make('span', 'prog-note', task.progress)"));
+    assert.ok(code.includes('ハーネス（plans）'));
+    assert.ok(!html.includes('innerHTML'));
+    assert.equal(html.split(/<script/i).length - 1, 2);
   });
 
   test('no task text can end the data element', () => {
@@ -871,6 +985,28 @@ describe('formatSelection', () => {
     );
   });
 
+  test('adds the in-progress note to the task line, leaving the first line alone', () => {
+    const text = formatSelection({
+      items: [
+        { title: 'a', path: 'plans/x.md', line: 4, headings: [], progress: '  国内分は\n実装済み ', scopeLabel: 'S', note: '' },
+        { title: 'b', path: 'plans/x.md', line: 9, headings: [], progress: '', scopeLabel: 'S', note: '' },
+      ],
+      globalNote: '',
+      generatedAt,
+    });
+    assert.equal(
+      text,
+      [
+        header2,
+        '1. ［範囲: S］a（途中: 国内分は 実装済み）',
+        '   場所: plans/x.md:4',
+        '2. ［範囲: S］b',
+        '   場所: plans/x.md:9',
+        '（一覧の作成: 2026-12-04 23:10）',
+      ].join('\n'),
+    );
+  });
+
   test('leaves out notes, headings and the global note when they are empty', () => {
     const text = formatSelection({
       items: [
@@ -1011,6 +1147,28 @@ describe('CLI', () => {
     assert.doesNotThrow(() => new vm.Script(inlineScript(html)));
   });
 
+  test('build plans and list plans select only the plans group', () => {
+    const root = makeRoot({
+      ...tree,
+      'plans/h.md': '- [ ] harness task\n  - 途中: 次は離島\n',
+      'plans/_inbox/d.md': '- [ ] draft\n',
+    });
+    const built = runCli(['build', 'plans', '--root', root]);
+    assert.equal(built.status, 0, built.stderr);
+    assert.match(built.stdout, /\(1 open tasks, 1 files, 1 products\)\n$/);
+    const html = fs.readFileSync(path.join(root, 'tmp', 'kanban', 'board.html'), 'utf8');
+    assert.deepEqual(
+      JSON.parse(dataBlock(html)).products.map((p) => p.name),
+      ['plans'],
+    );
+    const listed = runCli(['list', 'plans', '--root', root]);
+    assert.equal(listed.stdout, 'plans/h.md:1  [-] harness task  （途中: 次は離島）\nTOTAL 1 open, 0 done\n');
+    const all = runCli(['list', '--root', root]);
+    assert.ok(all.stdout.startsWith('plans/h.md:1  '));
+    const json = JSON.parse(runCli(['list', '--json', '--root', root]).stdout);
+    assert.equal(json.products[0].files[0].tasks[0].progress, '次は離島');
+  });
+
   test('build takes a product and --out', () => {
     const root = makeRoot(tree);
     const out = path.join(root, 'elsewhere', 'deep', 'my-board.html');
@@ -1034,14 +1192,14 @@ describe('CLI', () => {
     });
     const res = runCli(['build', '--root', root]);
     assert.equal(res.status, 0, res.stderr);
-    assert.equal(res.stdout, 'EMPTY (no open tasks under dev/*/kanban)\n');
+    assert.equal(res.stdout, 'EMPTY (no open tasks under plans/ or dev/*/kanban)\n');
     assert.ok(!fs.existsSync(path.join(root, 'tmp', 'kanban', 'board.html')));
     assert.ok(fs.existsSync(path.join(root, 'tmp', 'kanban', 'other.txt')));
 
     const bare = makeRoot({});
     const res2 = runCli(['build', '--root', bare]);
     assert.equal(res2.status, 0, res2.stderr);
-    assert.equal(res2.stdout, 'EMPTY (no open tasks under dev/*/kanban)\n');
+    assert.equal(res2.stdout, 'EMPTY (no open tasks under plans/ or dev/*/kanban)\n');
     assert.ok(!fs.existsSync(path.join(bare, 'tmp')), 'nothing is created');
   });
 

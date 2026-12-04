@@ -104,7 +104,7 @@ const HINT_START = {
   rm: ' Hint: to delete a folder you created under the workspace tmp/',
 };
 const NEEDS_OWNER =
-  "Anything else (outside the workspace, plans/, tasks/, dev/<product>/ other than its tmp/, or the user's data) still needs the owner.";
+  "Anything else (outside the workspace, plans/, dev/<product>/ other than its tmp/, or the user's data) still needs the owner.";
 
 for (const c of CASES) {
   test(`${c.name}: still denied, old text intact, hint appended`, () => {
@@ -133,12 +133,12 @@ test('the PowerShell example is a plain absolute path under the workspace tmp/, 
   assert.strictEqual(rm, `rm -rf ${ROOT.replace(/\\/g, '/')}/tmp/<topic>`);
 });
 
-test('the hint offers tmp/ only: it never says "inside the workspace" and lists plans/, tasks/, dev/ as owner-only', () => {
+test('the hint offers tmp/ only: it never says "inside the workspace" and lists plans/, dev/ as owner-only', () => {
   for (const [tool, command] of [['Bash', "find plans -name '*.bak' -delete"], ['PowerShell', 'Get-ChildItem plans | Remove-Item -Recurse -Force']]) {
     const { exit, stderr } = run(tool, command);
     assert.strictEqual(exit, 2, stderr);
     assert.ok(!stderr.includes('inside the workspace'), stderr);
-    for (const word of ['workspace tmp/', 'plans/', 'tasks/', 'dev/<product>/']) assert.ok(stderr.includes(word), `${word} missing in: ${stderr}`);
+    for (const word of ['workspace tmp/', 'plans/', 'dev/<product>/']) assert.ok(stderr.includes(word), `${word} missing in: ${stderr}`);
   }
 });
 

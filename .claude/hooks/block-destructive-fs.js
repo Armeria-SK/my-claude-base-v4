@@ -3,7 +3,7 @@
 // Enforces the rule "File/data deletion -> always confirm".
 //
 // Policy:
-//   - rm/shred: user ruling 2026-08-12 (AskUserQuestion, "ワークスペース直下なら何でも許可") relaxed
+//   - rm/shred: user ruling 2026-08-12 (AskUserQuestion, "ハーネス直下なら何でも許可") relaxed
 //     this from a leaf-name allowlist to workspace-root CONTAINMENT. Each target is resolved against
 //     the command's cwd (payload.cwd, falling back to the workspace root) to an absolute path, then:
 //       ALLOWED  - the resolved path is strictly INSIDE the workspace root, whatever its original
@@ -31,10 +31,9 @@
 //     1. What's newly allowed: any rm/shred target below the workspace root, any leaf name.
 //     2. What's still blocked, and why: outside the root; the root itself; targets this hook
 //        cannot resolve (globs, $-expansion, ~) — see BLOCKED cases above.
-//     3. Recovery fact the user already accepted when making this ruling: tasks/** is
-//        gitignored (.gitignore) — an rm under this policy can delete it with NO git history to
-//        recover from. plans/ and dev/<product>/ have their own repositories; only what was
-//        committed there can be restored.
+//     3. Recovery fact the user already accepted when making this ruling: plans/ and each
+//        dev/<product>/kanban/ are their own local git repositories, and product code is in its
+//        product repository; only what was committed there can be restored.
 //
 //   - find ... -delete is blocked unconditionally
 //   - find ... -exec/-execdir/-ok rm ... {} is blocked unconditionally (as dangerous as -delete)
@@ -131,7 +130,7 @@
 //     (isStandaloneWord). The tokenizer splits `"tmp\x"y\..\..\..\node_modules` into two arguments where
 //     PowerShell glues them into one path above the root, so a glued occurrence leaves the target on the old rules.
 //   - STILL BLOCKED, as before: outside the root (other drives, UNC, `..` that really escapes, a sibling like
-//     `<root>-other`), the root itself, the rest of the workspace (plans/, tasks/, .claude/, dev/<product>/src,
+//     `<root>-other`), the root itself, the rest of the workspace (plans/, .claude/, dev/<product>/src,
 //     ...), a tmp directory deeper down (dev/x/y/tmp), and a relative `tmp\x` when payload.cwd is not the root
 //     (it resolves under the cwd). Only the delete cmdlets changed: Clear-Content, rm/shred, find, xargs, dd and
 //     truncate are untouched.
@@ -397,7 +396,7 @@ function hintRoot(root) {
 }
 
 const HINT_OWNER =
-  "Anything else (outside the workspace, plans/, tasks/, dev/<product>/ other than its tmp/, or the user's data) still needs the owner.";
+  "Anything else (outside the workspace, plans/, dev/<product>/ other than its tmp/, or the user's data) still needs the owner.";
 
 // Appended to the find / xargs denials: the rm form that the rm containment rule allows.
 function rmHint(root) {
@@ -577,16 +576,16 @@ function checkCommand(command, cwd, root, msys) {
       const { abs, outside, isRootItself } = classifyRmTarget(root, cwd, unquoted, useMsys && isStandaloneWord(raw, unquoted));
       if (outside) {
         return (
-          `BLOCKED: "${cmd}" の削除対象「${unquoted}」（解決後のパス:「${abs}」）はワークスペース` +
-          `「${root}」の外です。ワークスペース直下の削除は許可されていますが、外側は削除できません。` +
-          `パスを確認し、ワークスペース内を指定し直してください。なお tasks/ は git 管理外のため、` +
-          `削除すると git 履歴からは復元できません。`
+          `BLOCKED: "${cmd}" の削除対象「${unquoted}」（解決後のパス:「${abs}」）はハーネス` +
+          `「${root}」の外です。ハーネス直下の削除は許可されていますが、外側は削除できません。` +
+          `パスを確認し、ハーネス内を指定し直してください。なお plans/ と各 kanban/ は専用のローカル git リポジトリで、` +
+          `コミット済みの内容しか復元できません。`
         );
       }
       if (isRootItself) {
         return (
-          `BLOCKED: "${cmd}" の削除対象「${unquoted}」はワークスペース「${root}」そのものです。` +
-          `ワークスペース直下（中身）は削除できますが、ワークスペースという入れ物自体は削除できません。` +
+          `BLOCKED: "${cmd}" の削除対象「${unquoted}」はハーネス「${root}」そのものです。` +
+          `ハーネス直下（中身）は削除できますが、ハーネスという入れ物自体は削除できません。` +
           `削除したい中身のパスを指定し直してください。`
         );
       }
