@@ -1,13 +1,13 @@
-// kanban.mjs - collects open Markdown tasks ("- [ ] ...") from plans/ (the group
-// "plans": harness and cross-product work) and dev/<product>/kanban/ (one group per
-// product) and renders them as one self-contained HTML board for the /kanban command.
+// docs.mjs - collects open Markdown tasks ("- [ ] ...") from plans/ (the group
+// "plans": harness and cross-product work) and dev/<product>/docs/ (one group per
+// product) and renders them as one self-contained HTML board for the /docs command.
 // A task in progress carries a note line right beneath it: "  - 途中: <text>".
 //
-//   node .claude/scripts/kanban.mjs build [<product>|plans] [--root <dir>] [--out <file>]
-//   node .claude/scripts/kanban.mjs list  [<product>|plans] [--root <dir>] [--json]
-//   node .claude/scripts/kanban.mjs clean [--root <dir>]
+//   node .claude/scripts/docs.mjs build [<product>|plans] [--root <dir>] [--out <file>]
+//   node .claude/scripts/docs.mjs list  [<product>|plans] [--root <dir>] [--json]
+//   node .claude/scripts/docs.mjs clean [--root <dir>]
 //
-// build/clean use <cwd>/tmp/kanban/ (the session's folder), or <root>/tmp/kanban/ with --root.
+// build/clean use <cwd>/tmp/docs/ (the session's folder), or <root>/tmp/docs/ with --root.
 //
 // Node built-ins only. Importing this module has no side effects; the CLI runs
 // only when the file is executed directly.
@@ -24,17 +24,17 @@ export const TITLE_CUTS = [160, 80];
 
 export const SCOPES = [
   { value: 'research', label: '調査のみ（コードは変えない）' },
-  { value: 'plan', label: '計画まで（kanban に計画を書く）' },
+  { value: 'plan', label: '計画まで（docs に計画を書く）' },
   { value: 'pr', label: '実装して PR・CI 合格まで' },
   { value: 'merge', label: 'マージまで（auto-merge がオンのときだけ。オフなら PR で止まる）' },
 ];
 export const DEFAULT_SCOPE = 'pr';
 
 /** An error whose message is meant to be shown as "ERROR: <message>" (exit 1). */
-export class KanbanError extends Error {
+export class DocsError extends Error {
   constructor(message) {
     super(message);
-    this.name = 'KanbanError';
+    this.name = 'DocsError';
   }
 }
 
@@ -270,13 +270,13 @@ function isRealDir(p) {
   }
 }
 
-/** Directories directly under <root>/dev/ that contain a directory named "kanban". */
+/** Directories directly under <root>/dev/ whose "docs" folder is its own local docs repo (has its own .git). */
 export function listProducts(root) {
   const dev = path.join(path.resolve(root), 'dev');
   if (!isRealDir(dev)) return [];
   return fs
     .readdirSync(dev)
-    .filter((name) => isRealDir(path.join(dev, name)) && isRealDir(path.join(dev, name, 'kanban')))
+    .filter((name) => isRealDir(path.join(dev, name)) && isRealDir(path.join(dev, name, 'docs')) && fs.existsSync(path.join(dev, name, 'docs', '.git')))
     .sort(compareCodePoints);
 }
 
@@ -289,7 +289,7 @@ function checkProductName(product) {
     product.includes('\\') ||
     product.includes('..');
   if (bad) {
-    throw new KanbanError(
+    throw new DocsError(
       `製品名が正しくありません: "${String(product)}"（dev/ の直下にあるフォルダ名を 1 つだけ指定してください）`,
     );
   }
@@ -334,7 +334,7 @@ function readFiles(dir, pathPrefix, skipTop) {
 
 /**
  * Reads every *.md under plans/ (group "plans", first) and under
- * dev/<product>/kanban/. With `product` set, only that product is read;
+ * dev/<product>/docs/. With `product` set, only that product is read;
  * "plans" selects the plans group. Returns [{ name, files: [{ path, rel, open,
  * done, tasks }] }], products and files ordered by code point. Files without
  * tasks are included.
@@ -354,12 +354,12 @@ export function scan(root, product) {
     const known = listProducts(base);
     if (!known.includes(product)) {
       const hint = known.length > 0 ? ` いまある製品: ${known.join(', ')}` : '';
-      throw new KanbanError(`製品 "${product}" が見つかりません（dev/${product}/kanban がありません）。${hint}`.trim());
+      throw new DocsError(`製品 "${product}" が見つかりません（dev/${product}/docs がありません）。${hint}`.trim());
     }
     names = [product];
   }
   for (const name of names) {
-    groups.push({ name, files: readFiles(path.join(base, 'dev', name, 'kanban'), `dev/${name}/kanban/`, null) });
+    groups.push({ name, files: readFiles(path.join(base, 'dev', name, 'docs'), `dev/${name}/docs/`, null) });
   }
   return groups;
 }
@@ -444,7 +444,7 @@ export function formatSelection(input) {
   var pad2 = function (n) {
     return (n < 10 ? '0' : '') + n;
   };
-  var lines = ['【/kanban の選択】作業 ' + items.length + ' 件。上から順に、それぞれの［範囲］まで進めてください。'];
+  var lines = ['【/docs の選択】作業 ' + items.length + ' 件。上から順に、それぞれの［範囲］まで進めてください。'];
   items.forEach(function (item, index) {
     var title = oneLine(item.title);
     if (title.length > 400) {
@@ -628,9 +628,9 @@ textarea { display: block; width: 100%; resize: vertical; line-height: 1.5; }
 const PAGE_BODY = `
 <div class="page">
   <header>
-    <h1>Kanban — 残タスク</h1>
+    <h1>Docs — 残タスク</h1>
     <p class="sub"><span id="gen"></span><span id="totals"></span></p>
-    <p class="notice" id="notice" hidden>件数が多いため、詳細や長い文を省略しています。/kanban &lt;製品名&gt; で製品を絞ると全文が出ます。</p>
+    <p class="notice" id="notice" hidden>件数が多いため、詳細や長い文を省略しています。/docs &lt;製品名&gt; で製品を絞ると全文が出ます。</p>
   </header>
   <div class="layout">
     <main>
@@ -687,7 +687,7 @@ const PAGE_BODY = `
 function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
   'use strict';
   var doc = document;
-  var model = JSON.parse(doc.getElementById('kanban-data').textContent);
+  var model = JSON.parse(doc.getElementById('docs-data').textContent);
 
   function displayName(name) {
     return name === 'plans' ? 'ハーネス（plans）' : name;
@@ -848,7 +848,7 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
       heading.appendChild(productCount);
       section.appendChild(heading);
       var productState = { name: product.name, el: section, countEl: productCount, files: [], total: 0 };
-      var prefix = product.name === 'plans' ? 'plans/' : 'dev/' + product.name + '/kanban/';
+      var prefix = product.name === 'plans' ? 'plans/' : 'dev/' + product.name + '/docs/';
 
       product.files.forEach(function (file) {
         var details = make('details', 'file');
@@ -1360,11 +1360,11 @@ export function renderHtml(model) {
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<title>Kanban — 残タスク</title>',
+    '<title>Docs — 残タスク</title>',
     `<style>${PAGE_CSS}</style>`,
     '</head>',
     `<body>${PAGE_BODY}`,
-    `<script id="kanban-data" type="application/json">${data}</script>`,
+    `<script id="docs-data" type="application/json">${data}</script>`,
     `<script>${script}</script>`,
     '</body>',
     '</html>',
@@ -1408,7 +1408,7 @@ function cutTitles(model, max) {
  * Renders the board within `maxBytes`. When the full page is too large it
  * drops every detail, then cuts titles to 160 and to 80 characters (the last
  * one is an ellipsis). Returns { html, bytes, model, warnings } with the model
- * that was actually embedded; throws KanbanError when nothing fits.
+ * that was actually embedded; throws DocsError when nothing fits.
  */
 export function fitBoard(model, maxBytes = MAX_BOARD_BYTES) {
   const steps = [
@@ -1433,7 +1433,7 @@ export function fitBoard(model, maxBytes = MAX_BOARD_BYTES) {
     bytes = Buffer.byteLength(html, 'utf8');
   }
   if (bytes > maxBytes) {
-    throw new KanbanError(`board too large (${bytes} bytes > ${maxBytes}). Run with a product name to narrow it.`);
+    throw new DocsError(`board too large (${bytes} bytes > ${maxBytes}). Run with a product name to narrow it.`);
   }
   return { html, bytes, model: current, warnings };
 }
@@ -1444,9 +1444,9 @@ export function fitBoard(model, maxBytes = MAX_BOARD_BYTES) {
 
 const USAGE = [
   '使い方:',
-  '  node .claude/scripts/kanban.mjs build [<製品名>|plans] [--root <dir>] [--out <file>]   残タスクの一覧ページを作る',
-  '  node .claude/scripts/kanban.mjs list  [<製品名>|plans] [--root <dir>] [--json]         残タスクを文字で出す',
-  '  node .claude/scripts/kanban.mjs clean [--root <dir>]                             tmp/kanban/board.html を消す（--root が無ければ今いるフォルダ）',
+  '  node .claude/scripts/docs.mjs build [<製品名>|plans] [--root <dir>] [--out <file>]   残タスクの一覧ページを作る',
+  '  node .claude/scripts/docs.mjs list  [<製品名>|plans] [--root <dir>] [--json]         残タスクを文字で出す',
+  '  node .claude/scripts/docs.mjs clean [--root <dir>]                             tmp/docs/board.html を消す（--root が無ければ今いるフォルダ）',
 ].join('\n');
 
 export function defaultRoot() {
@@ -1480,11 +1480,11 @@ function parseArgs(argv) {
 }
 
 function runBuild(args, root, io) {
-  const defaultOut = path.join(args.tmpBase, 'tmp', 'kanban', 'board.html');
+  const defaultOut = path.join(args.tmpBase, 'tmp', 'docs', 'board.html');
   const model = buildModel(scan(root, args.product), { root });
   if (model.totals.open === 0) {
     if (args.out === undefined) fs.rmSync(defaultOut, { force: true });
-    io.out('EMPTY (no open tasks under plans/ or dev/*/kanban)');
+    io.out('EMPTY (no open tasks under plans/ or dev/*/docs)');
     return 0;
   }
   const board = fitBoard(model);
@@ -1517,7 +1517,7 @@ function runList(args, root, io) {
 
 function runClean(base, io) {
   const tmpDir = path.join(base, 'tmp');
-  const target = path.join(tmpDir, 'kanban');
+  const target = path.join(tmpDir, 'docs');
   try {
     fs.lstatSync(target);
   } catch {
@@ -1529,10 +1529,10 @@ function runClean(base, io) {
   try {
     rel = path.relative(fs.realpathSync(tmpDir), fs.realpathSync(target));
   } catch (error) {
-    throw new KanbanError(`tmp/kanban を確かめられないため消しませんでした: ${error.message}`);
+    throw new DocsError(`tmp/docs を確かめられないため消しませんでした: ${error.message}`);
   }
   if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new KanbanError(`tmp/kanban が ${toPosix(tmpDir)} の外を指しているため消しませんでした。`);
+    throw new DocsError(`tmp/docs が ${toPosix(tmpDir)} の外を指しているため消しませんでした。`);
   }
   // <base> may be any session folder, so remove only the board, and the folder only if it is then empty.
   fs.rmSync(path.join(target, 'board.html'), { force: true });

@@ -1,4 +1,4 @@
-// Tests for docs-repo.mjs: local-only repositories for plans/ and dev/<product>/kanban/.
+// Tests for docs-repo.mjs: local-only repositories for plans/ and dev/<product>/docs/.
 // Fixtures live under <repo>/tmp/ (never the OS temp directory) and are removed afterwards.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -37,16 +37,16 @@ test.after(() => {
   } catch {}
 });
 
-test('resolveFolder accepts only plans and dev/<product>/kanban', () => {
+test('resolveFolder accepts only plans and dev/<product>/docs', () => {
   const root = fixture();
   assert.deepStrictEqual(resolveFolder(root, 'plans').rel, 'plans');
-  assert.deepStrictEqual(resolveFolder(root, 'dev/app/kanban'), {
-    rel: 'dev/app/kanban',
-    abs: path.join(root, 'dev', 'app', 'kanban'),
+  assert.deepStrictEqual(resolveFolder(root, 'dev/app/docs'), {
+    rel: 'dev/app/docs',
+    abs: path.join(root, 'dev', 'app', 'docs'),
     product: 'app',
   });
   assert.strictEqual(resolveFolder(root, path.join(root, 'plans')).rel, 'plans');
-  for (const bad of ['', 'tasks', 'dev/app', 'dev/app/src', 'plans/harness', '..', 'dev/app/kanban/x', '.']) {
+  for (const bad of ['', 'tasks', 'dev/app', 'dev/app/src', 'plans/harness', '..', 'dev/app/docs/x', '.']) {
     assert.throws(() => resolveFolder(root, bad), /folder is required|not a document folder/, bad);
   }
 });
@@ -88,58 +88,74 @@ test('save on a folder that is not a repository yet creates it first', () => {
   assert.strictEqual(git(path.join(root, 'plans'), 'ls-files').out, 'research/notes.md');
 });
 
-test('a kanban folder is hidden from its product repository', () => {
+test('a docs folder is hidden from its product repository', () => {
   const root = fixture();
   const product = path.join(root, 'dev', 'app');
   fs.mkdirSync(product, { recursive: true });
   assert.strictEqual(git(product, 'init', '-b', 'main').status, 0);
   write(root, 'dev/app/src/a.js', 'a\n');
-  write(root, 'dev/app/kanban/login/tasks.md', '- [ ] add login\n');
-  const lines = init(root, 'dev/app/kanban');
-  assert.ok(lines.includes('EXCLUDED /kanban/ from the app repository'), lines.join('\n'));
+  write(root, 'dev/app/docs/login/tasks.md', '- [ ] add login\n');
+  const lines = init(root, 'dev/app/docs');
+  assert.ok(lines.includes('EXCLUDED /docs/ from the app repository'), lines.join('\n'));
   assert.strictEqual(git(product, 'status', '--porcelain', '--untracked-files=all').out, '?? src/a.js');
-  assert.strictEqual(git(path.join(product, 'kanban'), 'ls-files').out, 'login/tasks.md');
-  assert.strictEqual(ensureExcluded(root, resolveFolder(root, 'dev/app/kanban')), 'present');
+  assert.strictEqual(git(path.join(product, 'docs'), 'ls-files').out, 'login/tasks.md');
+  assert.strictEqual(ensureExcluded(root, resolveFolder(root, 'dev/app/docs')), 'present');
   const exclude = fs.readFileSync(path.join(product, '.git', 'info', 'exclude'), 'utf8');
-  assert.strictEqual(exclude.split('\n').filter((l) => l === '/kanban/').length, 1);
+  assert.strictEqual(exclude.split('\n').filter((l) => l === '/docs/').length, 1);
 });
 
-test('a kanban folder made before the product repository is excluded on the next save', () => {
+test('a docs folder made before the product repository is excluded on the next save', () => {
   const root = fixture();
-  write(root, 'dev/app/kanban/idea.md', '- [ ] idea\n');
-  const first = init(root, 'dev/app/kanban');
+  write(root, 'dev/app/docs/idea.md', '- [ ] idea\n');
+  const first = init(root, 'dev/app/docs');
   assert.ok(first.some((l) => l.startsWith('NOTE dev/app is not a git repository yet')), first.join('\n'));
   const product = path.join(root, 'dev', 'app');
   assert.strictEqual(git(product, 'init', '-b', 'main').status, 0);
-  write(root, 'dev/app/kanban/idea.md', '- [x] idea\n');
-  const lines = save(root, 'dev/app/kanban');
-  assert.ok(lines.includes('EXCLUDED /kanban/ from the app repository'), lines.join('\n'));
+  write(root, 'dev/app/docs/idea.md', '- [x] idea\n');
+  const lines = save(root, 'dev/app/docs');
+  assert.ok(lines.includes('EXCLUDED /docs/ from the app repository'), lines.join('\n'));
   assert.strictEqual(git(product, 'status', '--porcelain').out, '');
 });
 
-test('a kanban folder the product repository already tracks is refused, with the way out', () => {
-  const root = fixture();
+function productWithTrackedDocs(root) {
   const product = path.join(root, 'dev', 'app');
   fs.mkdirSync(product, { recursive: true });
   assert.strictEqual(git(product, 'init', '-b', 'main').status, 0);
   git(product, 'config', 'user.name', 't');
   git(product, 'config', 'user.email', 't@example.invalid');
-  write(root, 'dev/app/kanban/todo.md', '- [ ] old task\n');
+  write(root, 'dev/app/docs/index.md', '- [ ] product checklist\n');
   git(product, 'add', '-A');
-  assert.strictEqual(git(product, 'commit', '-q', '-m', 'track kanban').status, 0);
+  assert.strictEqual(git(product, 'commit', '-q', '-m', 'track docs').status, 0);
+  return product;
+}
 
-  const refusal = /the app repository itself tracks 1 file under kanban\/.*rm -r --cached kanban/;
-  assert.throws(() => init(root, 'dev/app/kanban'), refusal);
-  assert.throws(() => save(root, 'dev/app/kanban'), refusal);
-  assert.strictEqual(fs.existsSync(path.join(product, 'kanban', '.git')), false);
-  assert.match(status(root, 'dev/app/kanban')[0], /NOT A REPOSITORY .* WARNING the app repository itself tracks 1 file/);
+test('a product that tracks its own docs/ is refused in plain Japanese, with no advice to untrack', () => {
+  const root = fixture();
+  const product = productWithTrackedDocs(root);
+  const refusal = /docs\/ を自分のファイル（1 個）として使っている.*オーナーに伝えて/;
+  assert.throws(() => init(root, 'dev/app/docs'), refusal);
+  assert.throws(() => save(root, 'dev/app/docs'), refusal);
+  assert.throws(() => init(root, 'dev/app/docs'), (e) => !/rm -r|--cached/.test(e.message));
+  assert.strictEqual(fs.existsSync(path.join(product, 'docs', '.git')), false);
+  assert.strictEqual(git(product, 'ls-files').out, 'docs/index.md');
+  assert.deepStrictEqual(listFolders(root), []);
+});
 
-  // Once the product stops tracking it, the folder becomes its own repository and stays hidden.
-  assert.strictEqual(git(product, 'rm', '-r', '-q', '--cached', 'kanban').status, 0);
-  assert.strictEqual(git(product, 'commit', '-q', '-m', 'stop tracking kanban').status, 0);
-  assert.match(init(root, 'dev/app/kanban')[0], /^INIT dev\/app\/kanban/);
+test('a plain untracked docs/ without its own .git is not a document folder', () => {
+  const root = fixture();
+  write(root, 'dev/site/docs/index.md', '- [ ] x\n');
+  assert.deepStrictEqual(listFolders(root), []);
+  assert.deepStrictEqual(status(root), ['NONE no document folders yet (create one with: init plans)']);
+});
+
+test('a normal local docs repo is still created and hidden from the product', () => {
+  const root = fixture();
+  const product = path.join(root, 'dev', 'app');
+  fs.mkdirSync(product, { recursive: true });
+  assert.strictEqual(git(product, 'init', '-b', 'main').status, 0);
+  assert.match(init(root, 'dev/app/docs')[0], /^INIT dev\/app\/docs/);
+  assert.deepStrictEqual(listFolders(root), ['dev/app/docs']);
   assert.strictEqual(git(product, 'status', '--porcelain').out, '');
-  assert.ok(fs.existsSync(path.join(product, 'kanban', 'todo.md')));
 });
 
 test('pushing a document repository is rejected even when a remote is added by hand', () => {
@@ -163,14 +179,14 @@ test('status lists every document folder with its unsaved count', () => {
   assert.deepStrictEqual(status(root), ['NONE no document folders yet (create one with: init plans)']);
   init(root, 'plans');
   write(root, 'plans/a.md', 'a\n');
-  write(root, 'dev/zeta/kanban/t.md', '- [ ] t\n');
-  write(root, 'dev/alpha/kanban/t.md', '- [ ] t\n');
-  init(root, 'dev/alpha/kanban');
-  assert.deepStrictEqual(listFolders(root), ['plans', 'dev/alpha/kanban', 'dev/zeta/kanban']);
+  write(root, 'dev/zeta/docs/t.md', '- [ ] t\n');
+  write(root, 'dev/alpha/docs/t.md', '- [ ] t\n');
+  init(root, 'dev/alpha/docs');
+  assert.deepStrictEqual(listFolders(root), ['plans', 'dev/alpha/docs']);
   const lines = status(root);
   assert.match(lines[0], /^plans: branch local, unsaved 1, last \d{4}-\d{2}-\d{2} \d{2}:\d{2} start plans$/);
-  assert.match(lines[1], /^dev\/alpha\/kanban: branch local, unsaved 0, /);
-  assert.strictEqual(lines[2], 'dev/zeta/kanban: NOT A REPOSITORY (run: init dev/zeta/kanban)');
+  assert.match(lines[1], /^dev\/alpha\/docs: branch local, unsaved 0, /);
+  assert.strictEqual(lines.length, 2);
 });
 
 test('CLI: init, save, status and the error paths', () => {

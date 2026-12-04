@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SessionStart hook: inject the resume context into Claude's context.
 //   the harness root + the env copy and auto-merge switches + the open tasks that carry a "途中:"
-//   (in progress) note + a digest of the document folders (plans/ and every dev/<product>/kanban/)
+//   (in progress) note + a digest of the document folders (plans/ and every dev/<product>/docs/)
 //   + what is left in tmp/
 // Input: Claude Code hook event JSON on stdin. Fail-open.
 //
@@ -98,7 +98,7 @@ function autoMergeLine(root) {
   return `AUTO MERGE: OFF${mode.error ? ` (${mode.error})` : ''} — the owner merges every PR`;
 }
 
-// plans/ and every dev/<product>/kanban/ are the document folders, each its own local-only git
+// plans/ and every dev/<product>/docs/ are the document folders, each its own local-only git
 // repository (.claude/scripts/docs-repo.mjs). One entry per folder that exists: a header line with
 // its counts, then its top-level folders, most recently modified first. The same walk collects the
 // open tasks that carry a "途中:" note. Read-only, and bounded:
@@ -139,7 +139,11 @@ function documentsDigest(root, room) {
   } catch {
     /* no dev/ yet */
   }
-  for (const p of products) if (isDir(path.join(root, 'dev', p, 'kanban'))) rels.push(`dev/${p}/kanban`);
+  // a product's docs/ counts only when it is its own local repo; otherwise it is the product's own files
+  for (const p of products) {
+    const d = path.join(root, 'dev', p, 'docs');
+    if (isDir(d) && fs.existsSync(path.join(d, '.git'))) rels.push(`dev/${p}/docs`);
+  }
   if (!rels.length) return { text: `none yet — create plans/ with: ${init('plans')}`, progress: [] };
 
   const git = { down: false };
@@ -162,7 +166,7 @@ function documentsDigest(root, room) {
   if (!entries.length) return { text: null, progress };
 
   // Every header comes first. What is left is dealt out one folder row per entry in turn, so a
-  // large plans/ cannot crowd the kanban folders out; rows that do not fit are counted instead.
+  // large plans/ cannot crowd the docs folders out; rows that do not fit are counted instead.
   let left = room - used - DOCS_MORE_MAX * entries.filter((e) => e.rows.length).length;
   const shown = entries.map(() => 0);
   for (let k = 0, added = true; added; k++) {

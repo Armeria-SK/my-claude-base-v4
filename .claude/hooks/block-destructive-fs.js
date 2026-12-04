@@ -32,7 +32,7 @@
 //     2. What's still blocked, and why: outside the root; the root itself; targets this hook
 //        cannot resolve (globs, $-expansion, ~) — see BLOCKED cases above.
 //     3. Recovery fact the user already accepted when making this ruling: plans/ and each
-//        dev/<product>/kanban/ are their own local git repositories, and product code is in its
+//        dev/<product>/docs/ are their own local git repositories, and product code is in its
 //        product repository; only what was committed there can be restored.
 //
 //   - find ... -delete is blocked unconditionally
@@ -578,7 +578,7 @@ function checkCommand(command, cwd, root, msys) {
         return (
           `BLOCKED: "${cmd}" の削除対象「${unquoted}」（解決後のパス:「${abs}」）はハーネス` +
           `「${root}」の外です。ハーネス直下の削除は許可されていますが、外側は削除できません。` +
-          `パスを確認し、ハーネス内を指定し直してください。なお plans/ と各 kanban/ は専用のローカル git リポジトリで、` +
+          `パスを確認し、ハーネス内を指定し直してください。なお plans/ と各 docs/ は専用のローカル git リポジトリで、` +
           `コミット済みの内容しか復元できません。`
         );
       }

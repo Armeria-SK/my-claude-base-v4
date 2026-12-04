@@ -5,12 +5,12 @@
 //   node .claude/scripts/docs-repo.mjs save <folder> [message]  record every change in it (add + commit)
 //   node .claude/scripts/docs-repo.mjs status [folder]          show the state of one or all document folders
 //
-// <folder> is `plans` (workspace documents) or `dev/<product>/kanban` (that product's documents).
+// <folder> is `plans` (workspace documents) or `dev/<product>/docs` (that product's documents).
 // Nothing else is accepted.
 //
 // Why a separate repository per folder: these documents must never reach GitHub, but the owner
 // still wants history. Each folder is its own repository on a branch named `local`, with no remote
-// and a pre-push hook that rejects every push. A kanban folder is also added to its product
+// and a pre-push hook that rejects every push. A docs folder is also added to its product
 // repository's .git/info/exclude, so the product repository never sees it.
 //
 // The script runs git itself, so recording documents is one command with no staging step.
@@ -32,16 +32,16 @@ export function defaultRoot() {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 }
 
-// Accepts `plans` or `dev/<product>/kanban` (relative to root, or absolute inside root).
+// Accepts `plans` or `dev/<product>/docs` (relative to root, or absolute inside root).
 // Returns { rel, abs, product } or throws with a message the caller prints.
 export function resolveFolder(root, input) {
-  if (!input) throw new Error('folder is required: plans or dev/<product>/kanban');
+  if (!input) throw new Error('folder is required: plans or dev/<product>/docs');
   const abs = path.resolve(root, input);
   const rel = path.relative(root, abs).split(path.sep).join('/');
   if (rel === 'plans') return { rel, abs, product: null };
-  const m = /^dev\/([^/]+)\/kanban$/.exec(rel);
+  const m = /^dev\/([^/]+)\/docs$/.exec(rel);
   if (m && m[1] !== '.' && m[1] !== '..') return { rel, abs, product: m[1] };
-  throw new Error('not a document folder: ' + input + ' (allowed: plans, dev/<product>/kanban)');
+  throw new Error('not a document folder: ' + input + ' (allowed: plans, dev/<product>/docs)');
 }
 
 function git(dir, args, opts = {}) {
@@ -73,7 +73,7 @@ function ensureIdentity(dir) {
   if (!git(dir, ['config', 'user.email']).out) git(dir, ['config', 'user.email', 'docs@localhost']);
 }
 
-// Keeps the product repository from ever seeing its kanban folder. Idempotent.
+// Keeps the product repository from ever seeing its docs folder. Idempotent.
 // Returns 'added' | 'present' | 'no-product-repo'.
 export function ensureExcluded(root, folder) {
   if (!folder.product) return 'present';
@@ -90,28 +90,26 @@ export function ensureExcluded(root, folder) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch {}
-  if (text.split(/\r?\n/).some((l) => l.trim() === '/kanban/')) return 'present';
+  if (text.split(/\r?\n/).some((l) => l.trim() === '/docs/')) return 'present';
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text + (text && !text.endsWith('\n') ? '\n' : '') + '/kanban/\n');
+  fs.writeFileSync(file, text + (text && !text.endsWith('\n') ? '\n' : '') + '/docs/\n');
   return 'added';
 }
 
-// Files under kanban/ that the product repository itself already tracks. The exclude entry only
+// Files under docs/ that the product repository itself already tracks. The exclude entry only
 // hides untracked files, so these would keep being committed and pushed with the product.
 export function trackedByProduct(root, folder) {
   if (!folder.product) return 0;
   const product = path.join(root, 'dev', folder.product);
   if (!fs.existsSync(path.join(product, '.git'))) return 0;
-  const r = git(product, ['ls-files', '--', 'kanban']);
+  const r = git(product, ['ls-files', '--', 'docs']);
   return r.ok && r.out ? r.out.split('\n').length : 0;
 }
 
 function trackedMessage(root, folder, n) {
-  const product = path.join(root, 'dev', folder.product).split(path.sep).join('/');
   return (
-    'the ' + folder.product + ' repository itself tracks ' + n + ' file' + (n === 1 ? '' : 's') + ' under kanban/, ' +
-    'so they keep going to GitHub with the product. With the owner\'s yes, run: git -C ' + product +
-    ' rm -r --cached kanban   then commit that in the product repository (the files stay on disk)'
+    '製品 ' + folder.product + ' はすでに docs/ を自分のファイル（' + n + ' 個）として使っているため、ここにハーネスの文書フォルダは作れません。' +
+    'このまま進めず、オーナーに伝えてください。'
   );
 }
 
@@ -136,7 +134,7 @@ export function init(root, input) {
   ensureIdentity(folder.abs);
   ensurePrePush(folder.abs);
   const ex = ensureExcluded(root, folder);
-  if (ex === 'added') lines.push('EXCLUDED /kanban/ from the ' + folder.product + ' repository');
+  if (ex === 'added') lines.push('EXCLUDED /docs/ from the ' + folder.product + ' repository');
   if (ex === 'no-product-repo') {
     lines.push('NOTE dev/' + folder.product + ' is not a git repository yet; the exclude is added on the next save');
   }
@@ -156,7 +154,7 @@ export function save(root, input, message) {
   ensurePrePush(folder.abs);
   ensureIdentity(folder.abs);
   if (ensureExcluded(root, folder) === 'added') {
-    lines.push('EXCLUDED /kanban/ from the ' + folder.product + ' repository');
+    lines.push('EXCLUDED /docs/ from the ' + folder.product + ' repository');
   }
   const add = git(folder.abs, ['add', '-A']);
   if (!add.ok) throw new Error('git add failed: ' + add.err);
@@ -174,7 +172,7 @@ export function save(root, input, message) {
   return lines;
 }
 
-// Every document folder that exists: plans, then dev/<product>/kanban sorted by product.
+// Every document folder that exists: plans, then dev/<product>/docs sorted by product.
 export function listFolders(root) {
   const found = [];
   if (fs.existsSync(path.join(root, 'plans'))) found.push('plans');
@@ -187,7 +185,7 @@ export function listFolders(root) {
       .sort();
   } catch {}
   for (const p of products) {
-    if (fs.existsSync(path.join(root, 'dev', p, 'kanban'))) found.push('dev/' + p + '/kanban');
+    if (fs.existsSync(path.join(root, 'dev', p, 'docs', '.git'))) found.push('dev/' + p + '/docs');
   }
   return found;
 }
@@ -232,12 +230,12 @@ export function status(root, input) {
   return lines;
 }
 
-// true = excluded, false = product repository exists but does not exclude kanban, null = no product repository
+// true = excluded, false = product repository exists but does not exclude docs, null = no product repository
 function ensureExcludedCheck(root, folder) {
   const file = path.join(root, 'dev', folder.product, '.git', 'info', 'exclude');
   if (!fs.existsSync(path.join(root, 'dev', folder.product, '.git'))) return null;
   try {
-    return fs.readFileSync(file, 'utf8').split(/\r?\n/).some((l) => l.trim() === '/kanban/');
+    return fs.readFileSync(file, 'utf8').split(/\r?\n/).some((l) => l.trim() === '/docs/');
   } catch {
     return false;
   }
@@ -259,7 +257,7 @@ export function main(argv) {
     else if (cmd === 'status') lines = status(root, folder);
     else {
       console.error('usage: docs-repo.mjs init <folder> | save <folder> [message] | status [folder]');
-      console.error('<folder> is plans or dev/<product>/kanban');
+      console.error('<folder> is plans or dev/<product>/docs');
       return 2;
     }
     for (const l of lines) console.log(l);
