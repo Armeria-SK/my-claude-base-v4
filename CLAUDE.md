@@ -6,23 +6,24 @@ This folder is the owner's Claude Code harness, not a product. Products live in 
 - Reply to the owner in Japanese, in plain words a non-engineer can follow. Explain a technical term the first time it appears.
 - Ask a question only when the answer changes what you do. Ask it in plain language, with your recommendation first.
 - Code, comments, commit messages and file names are in English unless the product already does otherwise.
+- Pull request titles, descriptions and comments are written for the owner: in the language the owner speaks with you (Japanese), in the same plain words.
 
 ## Where things go
 - `dev/<product>/` — product code. Never put product files at the harness root.
 - `dev/<product>/kanban/` — that product's plans, specs, research and open work.
 - `plans/` — documents about the harness itself and cross-product topics. Plan-mode drafts land in `plans/_inbox/`.
-- `tasks/` — session journal and `todo.md`, written by `/save-session`.
 - `tmp/<topic>/` — every temporary file, script, probe and download; worktrees go in `tmp/worktrees/<name>`. Delete the folder when the task is done. Never use the OS temp directory or the session scratchpad, even when a tool suggests it.
 
 ## Documents (keep them without being asked)
 - When work produces something worth keeping (a decision, research, a spec, a plan), write it down in the matching document folder as part of the task.
 - Name folders after the topic at hand and create them as needed: no fixed categories, no index file. Look at what exists first and extend it rather than starting a parallel folder.
 - Keep documents true. When a fact changes, edit the document that states it. Move a superseded document that is still worth reading to `_archive/` beside it; delete the rest (history keeps it).
-- Open work is a task line in a kanban document: `- [ ] what is wrong or wanted — files · S/M/L · date`. Mark it `- [x]` when done.
+- Open work lives only as task lines: product work in that product's `kanban/`, harness and cross-product work in `plans/`. Format: `- [ ] what is wrong or wanted — files · S/M/L · date`. Mark it `- [x]` when done.
+- While a task is unfinished, keep one indented line under it: `  - 途中: <how far it got; what comes next>`. Update it when you stop, delete it when the task is done. This is what the next session resumes from.
 - `plans/` and each `kanban/` are local-only git repositories and must never reach GitHub. Record changes with `node .claude/scripts/docs-repo.mjs save <folder>`; create one with `init <folder>`. Do not run git in them by hand.
 
 ## Git
-- Work on a branch and open a pull request; never commit to `main`. Never run `gh pr merge`: the owner merges, except under `/auto-merge` (see `.claude/commands/auto-merge.md`).
+- Work on a branch named `YYYY-MM-DD-<short-title>`: the day the work starts and a short English kebab-case title (e.g. `2026-12-05-unify-kanban`). Open a pull request; never commit to `main`. Never run `gh pr merge`: the owner merges, except under `/auto-merge` (see `.claude/commands/auto-merge.md`).
 - Name the repository explicitly: `git -C <absolute path> ...`. Do not `cd` into a repository and run git, and run `git add` and `git commit` as separate commands.
 - When a hook blocks a command, do what its message says. If it offers no alternative, stop and tell the owner. Never reword a command to get past a hook.
 - Deleting files outside `tmp/`, rewriting history, and anything touching secrets or `.env` files need the owner's explicit yes.

@@ -1,5 +1,5 @@
-# Session records (journal / todo): the disk is the store. Created on demand by /save-session.
-/tasks/
+# Local hook logs
+.claude/logs/
 
 # Scratch work. Everything here is deleted once the task that needed it is done.
 /tmp/

@@ -11,7 +11,7 @@ const { spawnSync } = require('node:child_process');
 const HOOK = path.resolve(__dirname, '..', 'check-reply-language.js');
 const { judge, BLOCK_REASON, MIN_LETTERS, MIN_JAPANESE_SHARE, LOG_MAX_LINES, JUDGE_MAX_CHARS } = require(HOOK);
 
-const LOG_REL = path.join('tasks', 'reply-language-log.jsonl');
+const LOG_REL = path.join('.claude', 'logs', 'reply-language.jsonl');
 
 const ENGLISH =
   'The change is complete and every test passes. I rewrote the parser so that quoted values are ' +
@@ -132,7 +132,7 @@ test('observe: long Japanese is allowed and writes nothing', () => {
   const r = run('observe', stop(JAPANESE), root);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, '');
-  assert.strictEqual(fs.existsSync(path.join(root, 'tasks')), false);
+  assert.strictEqual(fs.existsSync(path.join(root, '.claude')), false);
 });
 
 test('enforce: long English is blocked with the reason, and logged', () => {
@@ -178,7 +178,7 @@ for (const mode of ['off', undefined, 'bogus']) {
     const r = run(mode, stop(ENGLISH), root);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, '');
-    assert.strictEqual(fs.existsSync(path.join(root, 'tasks')), false);
+    assert.strictEqual(fs.existsSync(path.join(root, '.claude')), false);
   });
 }
 
@@ -190,7 +190,7 @@ for (const mode of ['observe', 'enforce']) {
       assert.strictEqual(r.status, 0, `${JSON.stringify(input)}: ${r.stderr}`);
       assert.strictEqual(r.stdout, '');
     }
-    assert.strictEqual(fs.existsSync(path.join(root, 'tasks')), false);
+    assert.strictEqual(fs.existsSync(path.join(root, '.claude')), false);
   });
 }
 
@@ -224,9 +224,10 @@ test('a log already at the cap is not appended to; one line under the cap still 
   assert.strictEqual(logLines(root).length, LOG_MAX_LINES);
 });
 
-test('enforce still blocks when the log cannot be written (the tasks path is a file)', () => {
+test('enforce still blocks when the log cannot be written (the logs path is a file)', () => {
   const root = tempRoot();
-  fs.writeFileSync(path.join(root, 'tasks'), 'not a directory');
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'logs'), 'not a directory');
   const r = run('enforce', stop(ENGLISH), root);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(JSON.parse(r.stdout).decision, 'block');

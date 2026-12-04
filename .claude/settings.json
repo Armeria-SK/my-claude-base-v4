@@ -1,4 +1,8 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "autoCompactWindow": 400000,
   "cleanupPeriodDays": 365,
   "plansDirectory": "plans/_inbox",

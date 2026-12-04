@@ -1,8 +1,10 @@
-// kanban.mjs - collects open Markdown tasks ("- [ ] ...") from dev/<product>/kanban/
-// and renders them as one self-contained HTML board for the /kanban command.
+// kanban.mjs - collects open Markdown tasks ("- [ ] ...") from plans/ (the group
+// "plans": harness and cross-product work) and dev/<product>/kanban/ (one group per
+// product) and renders them as one self-contained HTML board for the /kanban command.
+// A task in progress carries a note line right beneath it: "  - 途中: <text>".
 //
-//   node .claude/scripts/kanban.mjs build [<product>] [--root <dir>] [--out <file>]
-//   node .claude/scripts/kanban.mjs list  [<product>] [--root <dir>] [--json]
+//   node .claude/scripts/kanban.mjs build [<product>|plans] [--root <dir>] [--out <file>]
+//   node .claude/scripts/kanban.mjs list  [<product>|plans] [--root <dir>] [--json]
 //   node .claude/scripts/kanban.mjs clean [--root <dir>]
 //
 // Node built-ins only. Importing this module has no side effects; the CLI runs
@@ -93,6 +95,9 @@ function stripIndent(line, width) {
 // flag lets "." also match U+2028 / U+2029, which Markdown treats as ordinary characters.
 const TASK_RE = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\][ \t]+(.*)$/s;
 const LIST_RE = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+// The in-progress note under a task: optional bullet, then "途中:" or the full-width colon.
+const PROGRESS_RE = /^[ \t]*(?:[-*]\s+)?途中[:：][ \t]*(.*)$/s;
+export const PROGRESS_MAX_CHARS = 300;
 const HEADING_RE = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/s;
 const FENCE_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/s;
 // The special characters are built from their code points so that no editor or
@@ -167,7 +172,7 @@ function classifyLines(lines) {
  * task lines themselves. Stops at a heading, at any line indented the same or
  * less, or at a blank line that is not followed by a deeper-indented line.
  */
-function captureDetail(lines, info, index) {
+function captureDetail(lines, info, index, skipLine = -1) {
   const own = info[index].indent;
   const picked = [];
   for (let j = index + 1; j < info.length; j++) {
@@ -181,7 +186,7 @@ function captureDetail(lines, info, index) {
       continue;
     }
     if (cur.indent <= own) break;
-    if (cur.kind === 'task') continue;
+    if (cur.kind === 'task' || j === skipLine) continue;
     picked.push(j);
   }
   let common = Infinity;
@@ -194,9 +199,27 @@ function captureDetail(lines, info, index) {
 }
 
 /**
+ * Finds the 途中 note directly beneath the task at `index`: among the lines that
+ * follow it, up to the first blank line or the first line not indented deeper than
+ * the task. A nested task line or a fenced line ends the search too (a note below
+ * a child task belongs to the child). Returns { line, text } or null.
+ */
+function findProgress(lines, info, index) {
+  const own = info[index].indent;
+  for (let j = index + 1; j < info.length; j++) {
+    const cur = info[j];
+    if (cur.blank || cur.indent <= own) return null;
+    if (cur.kind === 'task' || cur.kind === 'code' || cur.kind === 'heading') return null;
+    const m = PROGRESS_RE.exec(lines[j]);
+    if (m && m[1].trim() !== '') return { line: j, text: cut(m[1].trim(), PROGRESS_MAX_CHARS) };
+  }
+  return null;
+}
+
+/**
  * Parses one Markdown document.
  * Returns { tasks, open, done }; `tasks` holds the open tasks only:
- * { text, line, depth, headings, detail, title, files, size, date, extra }.
+ * { text, line, depth, headings, progress, detail, title, files, size, date, extra }.
  */
 export function parseTasks(markdownText) {
   let text = String(markdownText ?? '');
@@ -212,12 +235,14 @@ export function parseTasks(markdownText) {
       done += 1;
       continue;
     }
+    const note = findProgress(lines, info, i);
     tasks.push({
       text: cur.text,
       line: i + 1,
       depth: cur.indent,
       headings: cur.headings,
-      detail: captureDetail(lines, info, i),
+      progress: note ? note.text : '',
+      detail: captureDetail(lines, info, i, note ? note.line : -1),
       ...splitMeta(cur.text),
     });
   }
@@ -229,6 +254,10 @@ export function parseTasks(markdownText) {
 // ---------------------------------------------------------------------------
 
 const SKIP_DIRS = new Set(['_archive', 'node_modules']);
+/** The name of the group made of plans/ (harness and cross-product work). */
+export const PLANS_GROUP = 'plans';
+/** Directly under plans/, plan-mode drafts are not work items. */
+const PLANS_SKIP_TOP = new Set(['_inbox']);
 
 /** True for a real directory; false for files, symlinks, junctions, missing paths. */
 function isRealDir(p) {
@@ -264,7 +293,7 @@ function checkProductName(product) {
   }
 }
 
-function walkMarkdown(dir, rel, out) {
+function walkMarkdown(dir, rel, out, skipTop = null) {
   for (const name of fs.readdirSync(dir)) {
     const full = path.join(dir, name);
     let st;
@@ -277,25 +306,49 @@ function walkMarkdown(dir, rel, out) {
     const childRel = rel === '' ? name : `${rel}/${name}`;
     if (st.isDirectory()) {
       if (name.startsWith('.') || SKIP_DIRS.has(name)) continue;
-      walkMarkdown(full, childRel, out);
+      if (rel === '' && skipTop && skipTop.has(name)) continue;
+      walkMarkdown(full, childRel, out, skipTop);
     } else if (st.isFile() && name.toLowerCase().endsWith('.md')) {
       out.push(childRel);
     }
   }
 }
 
+function readFiles(dir, pathPrefix, skipTop) {
+  const rels = [];
+  walkMarkdown(dir, '', rels, skipTop);
+  rels.sort(compareCodePoints);
+  return rels.map((rel) => {
+    const parsed = parseTasks(fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8'));
+    return {
+      path: `${pathPrefix}${rel}`,
+      rel,
+      open: parsed.open,
+      done: parsed.done,
+      tasks: parsed.tasks,
+    };
+  });
+}
+
 /**
- * Reads every *.md under dev/<product>/kanban/ (all products when `product` is
- * not given). Returns [{ name, files: [{ path, rel, open, done, tasks }] }],
- * products and files ordered by code point. Files without tasks are included.
+ * Reads every *.md under plans/ (group "plans", first) and under
+ * dev/<product>/kanban/. With `product` set, only that product is read;
+ * "plans" selects the plans group. Returns [{ name, files: [{ path, rel, open,
+ * done, tasks }] }], products and files ordered by code point. Files without
+ * tasks are included.
  */
 export function scan(root, product) {
   const base = path.resolve(root);
+  const plansDir = path.join(base, 'plans');
+  const plansGroup = () => ({ name: PLANS_GROUP, files: readFiles(plansDir, 'plans/', PLANS_SKIP_TOP) });
   let names;
+  const groups = [];
   if (product === undefined || product === null) {
     names = listProducts(base);
+    if (isRealDir(plansDir)) groups.push(plansGroup());
   } else {
     checkProductName(product);
+    if (product === PLANS_GROUP) return isRealDir(plansDir) ? [plansGroup()] : [];
     const known = listProducts(base);
     if (!known.includes(product)) {
       const hint = known.length > 0 ? ` いまある製品: ${known.join(', ')}` : '';
@@ -303,23 +356,10 @@ export function scan(root, product) {
     }
     names = [product];
   }
-  return names.map((name) => {
-    const kanbanDir = path.join(base, 'dev', name, 'kanban');
-    const rels = [];
-    walkMarkdown(kanbanDir, '', rels);
-    rels.sort(compareCodePoints);
-    const files = rels.map((rel) => {
-      const parsed = parseTasks(fs.readFileSync(path.join(kanbanDir, ...rel.split('/')), 'utf8'));
-      return {
-        path: `dev/${name}/kanban/${rel}`,
-        rel,
-        open: parsed.open,
-        done: parsed.done,
-        tasks: parsed.tasks,
-      };
-    });
-    return { name, files };
-  });
+  for (const name of names) {
+    groups.push({ name, files: readFiles(path.join(base, 'dev', name, 'kanban'), `dev/${name}/kanban/`, null) });
+  }
+  return groups;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +404,7 @@ export function buildModel(scanned, options = {}) {
           size: task.size,
           date: task.date,
           extra: task.extra,
+          progress: task.progress ?? '',
           detail: task.detail,
         };
       });
@@ -390,7 +431,7 @@ export function buildModel(scanned, options = {}) {
  * Builds the text the owner pastes back into the chat.
  * This function is also inserted into the page with toString(), so it must not
  * reference anything outside itself.
- * Input: { items: [{ title, path, line, headings, scopeLabel, note }], globalNote, generatedAt }.
+ * Input: { items: [{ title, path, line, headings, progress, scopeLabel, note }], globalNote, generatedAt }.
  */
 export function formatSelection(input) {
   var items = (input && input.items) || [];
@@ -410,7 +451,10 @@ export function formatSelection(input) {
       if (last >= 0xd800 && last <= 0xdbff) end -= 1;
       title = title.slice(0, end) + '…';
     }
-    lines.push(index + 1 + '. ［範囲: ' + oneLine(item.scopeLabel) + '］' + title);
+    var progress = oneLine(item.progress);
+    lines.push(
+      index + 1 + '. ［範囲: ' + oneLine(item.scopeLabel) + '］' + title + (progress !== '' ? '（途中: ' + progress + '）' : ''),
+    );
     var headings = (item.headings || []).map(oneLine).filter(function (h) {
       return h !== '';
     });
@@ -532,6 +576,8 @@ textarea { display: block; width: 100%; resize: vertical; line-height: 1.5; }
 .size-S { background: var(--s-bg); color: var(--s-tx); }
 .size-M { background: var(--m-bg); color: var(--m-tx); }
 .size-L { background: var(--l-bg); color: var(--l-tx); }
+.badge.prog { background: var(--m-bg); color: var(--m-tx); }
+.prog-note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--text); }
 .date, .lineno { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .files, .extra { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .files { font-family: var(--mono); font-size: 12px; }
@@ -641,6 +687,9 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
   var doc = document;
   var model = JSON.parse(doc.getElementById('kanban-data').textContent);
 
+  function displayName(name) {
+    return name === 'plans' ? 'ハーネス（plans）' : name;
+  }
   function byId(id) {
     return doc.getElementById(id);
   }
@@ -733,6 +782,12 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
 
     var meta = make('div', 'meta');
     if (task.size) meta.appendChild(make('span', 'badge size-' + task.size, task.size));
+    if (task.progress) {
+      var progBadge = make('span', 'badge prog', '途中');
+      progBadge.title = task.progress;
+      meta.appendChild(progBadge);
+      meta.appendChild(make('span', 'prog-note', task.progress));
+    }
     if (task.date) meta.appendChild(make('span', 'date', task.date));
     if (task.files) {
       var filesText = task.files.replace(/`/g, '');
@@ -761,7 +816,7 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
       path: filePath,
       product: productName,
       sizeKey: task.size || 'none',
-      hay: [task.title, task.files, task.headings.join('\n'), filePath].join('\n').toLowerCase(),
+      hay: [task.title, task.files, task.progress || '', task.headings.join('\n'), filePath, displayName(productName)].join('\n').toLowerCase(),
       li: li,
       label: label,
       cb: cb,
@@ -786,12 +841,12 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
     var frag = doc.createDocumentFragment();
     model.products.forEach(function (product) {
       var section = make('section', 'product');
-      var heading = make('h2', 'product-name', product.name);
+      var heading = make('h2', 'product-name', displayName(product.name));
       var productCount = make('span', 'count');
       heading.appendChild(productCount);
       section.appendChild(heading);
       var productState = { name: product.name, el: section, countEl: productCount, files: [], total: 0 };
-      var prefix = 'dev/' + product.name + '/kanban/';
+      var prefix = product.name === 'plans' ? 'plans/' : 'dev/' + product.name + '/kanban/';
 
       product.files.forEach(function (file) {
         var details = make('details', 'file');
@@ -935,7 +990,7 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
 
     if (productStates.length > 1) {
       productStates.forEach(function (product) {
-        addChip(byId('productChips'), product.name, product.total, function (on) {
+        addChip(byId('productChips'), displayName(product.name), product.total, function (on) {
           filter.products[product.name] = on;
           filter.productCount += on ? 1 : -1;
         });
@@ -1046,6 +1101,7 @@ function clientMain(formatSelection, SCOPES, DEFAULT_SCOPE) {
           path: t.path,
           line: t.data.line,
           headings: t.data.headings,
+          progress: t.data.progress,
           scopeLabel: scopeLabels[t.scope] || t.scope,
           note: t.note
         };
@@ -1386,8 +1442,8 @@ export function fitBoard(model, maxBytes = MAX_BOARD_BYTES) {
 
 const USAGE = [
   '使い方:',
-  '  node .claude/scripts/kanban.mjs build [<製品名>] [--root <dir>] [--out <file>]   残タスクの一覧ページを作る',
-  '  node .claude/scripts/kanban.mjs list  [<製品名>] [--root <dir>] [--json]         残タスクを文字で出す',
+  '  node .claude/scripts/kanban.mjs build [<製品名>|plans] [--root <dir>] [--out <file>]   残タスクの一覧ページを作る',
+  '  node .claude/scripts/kanban.mjs list  [<製品名>|plans] [--root <dir>] [--json]         残タスクを文字で出す',
   '  node .claude/scripts/kanban.mjs clean [--root <dir>]                             tmp/kanban/ を消す',
 ].join('\n');
 
@@ -1426,7 +1482,7 @@ function runBuild(args, root, io) {
   const model = buildModel(scan(root, args.product), { root });
   if (model.totals.open === 0) {
     if (args.out === undefined) fs.rmSync(defaultOut, { force: true });
-    io.out('EMPTY (no open tasks under dev/*/kanban)');
+    io.out('EMPTY (no open tasks under plans/ or dev/*/kanban)');
     return 0;
   }
   const board = fitBoard(model);
@@ -1448,7 +1504,8 @@ function runList(args, root, io) {
   for (const product of model.products) {
     for (const file of product.files) {
       for (const task of file.tasks) {
-        io.out(`${file.path}:${task.line}  [${task.size || '-'}] ${cut(task.title, 100)}`);
+        const note = task.progress ? `  （途中: ${cut(task.progress, 100)}）` : '';
+        io.out(`${file.path}:${task.line}  [${task.size || '-'}] ${cut(task.title, 100)}${note}`);
       }
     }
   }

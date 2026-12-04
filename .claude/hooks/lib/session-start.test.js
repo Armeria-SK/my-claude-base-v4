@@ -2,7 +2,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { test, after } = require('node:test');
 const assert = require('node:assert');
@@ -10,13 +9,29 @@ const { spawnSync } = require('node:child_process');
 
 const HOOK = path.resolve(__dirname, '..', 'session-start.js');
 
+// Fixtures live under <repo root>/tmp/test-session-start-<pid>-<n>/ (never the OS temp directory).
+const REPO = path.resolve(__dirname, '..', '..', '..');
+const TMP = path.join(REPO, 'tmp');
 const roots = [];
-after(() => roots.forEach((r) => fs.rmSync(r, { recursive: true, force: true })));
+let counter = 0;
+function newRoot() {
+  const root = path.join(TMP, `test-session-start-${process.pid}-${counter++}`);
+  fs.mkdirSync(root, { recursive: true });
+  roots.push(root);
+  return root;
+}
+after(() => {
+  roots.forEach((r) => fs.rmSync(r, { recursive: true, force: true }));
+  try {
+    fs.rmdirSync(TMP); // only when it is empty
+  } catch {
+    /* not empty or already gone */
+  }
+});
 
 // `prepare(root)` runs after the files are written and before the hook: file times, git init, links.
 function inject(files, prepare) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'));
-  roots.push(root);
+  const root = newRoot();
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -32,56 +47,14 @@ function inject(files, prepare) {
   return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 }
 
-const report = (title, next) => `## 10:00 セッションレポート — ${title}\n\n**次にやること**: ${next}\n`;
-
-test('a report saved on an earlier day is injected today', () => {
-  const ctx = inject({
-    'tasks/2026-09/27.md': '# 2026-09-27\n\n' + report('前回の結論', 'NEXT-FROM-OLD-DAY'),
-    'tasks/2026-09/29.md': '# 2026-09-29\n\n- 09:00:00 [aaaaaaaa] SESSION START (startup)\n',
-  });
-  assert.match(ctx, /NEXT-FROM-OLD-DAY/);
-  assert.match(ctx, /tasks\/2026-09\/27\.md/);
-});
-
-test('the newest report wins, across days and within a file', () => {
-  const ctx = inject({
-    'tasks/2026-08/31.md': report('古い', 'OLDEST'),
-    'tasks/2026-09/01.md': report('中', 'MIDDLE-A') + '\n' + report('新しい', 'NEWEST'),
-  });
-  assert.match(ctx, /NEWEST/);
-  assert.doesNotMatch(ctx, /OLDEST|MIDDLE-A/);
-});
-
-test('legacy marker lines left in old day files are not mistaken for a report', () => {
-  const ctx = inject({ 'tasks/2026-09/29.md': '- 09:00:00 [aaaaaaaa] SESSION START (startup)\n' });
-  assert.match(ctx, /no session report saved yet/);
-  assert.doesNotMatch(ctx, /SESSION START/);
-});
-
-test('no tasks directory at all still injects a well-formed context', () => {
-  const ctx = inject({});
-  assert.match(ctx, /no session report saved yet/);
-  assert.match(ctx, /no todo recorded yet/);
-});
-
-test('todo is injected alongside the report; a leftover session-state.md is not', () => {
-  const ctx = inject({
-    'tasks/session-state.md': 'STATE-POINTER',
-    'tasks/todo.md': 'TODO-ITEM',
-    'tasks/2026-09/29.md': report('x', 'y'),
-  });
-  assert.match(ctx, /TODO-ITEM/);
-  assert.doesNotMatch(ctx, /STATE-POINTER|SESSION STATE/);
-});
-
 const ROOT_LINE_MAX = 160;
 const ENV_LABEL = '\n\n=== ENV COPY ===\n';
 const ENV_MAX = 500;
 const AUTO_LABEL = '\n\n=== AUTO MERGE ===\n';
 const AUTO_MAX = 400;
 const ENV_SHARE = ROOT_LINE_MAX + ENV_LABEL.length + ENV_MAX; // the head block before the auto-merge part; that part must not eat into it
-const BUDGETS = { HEAD: ENV_SHARE + AUTO_LABEL.length + AUTO_MAX, TODO: 5000, 'LATEST SESSION REPORT': 1500, DOCUMENTS: 1800, 'TMP LEFTOVERS': 500 };
-const TOTAL_MAX = Object.values(BUDGETS).reduce((a, n) => a + n, 0) + Object.keys(BUDGETS).length - 1; // 9,900 + the 4 joining newlines
+const BUDGETS = { HEAD: ENV_SHARE + AUTO_LABEL.length + AUTO_MAX, 'IN PROGRESS': 2500, DOCUMENTS: 2500, 'TMP LEFTOVERS': 500 };
+const TOTAL_MAX = Object.values(BUDGETS).reduce((a, n) => a + n, 0) + Object.keys(BUDGETS).length - 1; // 6,600 + the 3 joining newlines
 // Blocks are joined by one newline and every block after the first opens with "\n=== LABEL ===".
 function blockSizes(ctx) {
   const cuts = Object.keys(BUDGETS)
@@ -97,16 +70,13 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 test('with every section at its maximum, each block stays within its budget and the total under 10,000', () => {
   const big = (unit, n) => unit.repeat(n);
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'));
-  roots.push(base);
+  const base = newRoot();
   const root = path.join(base, ...Array.from({ length: 14 }, () => big('深い😀', 20)));
   assert.ok(root.length > 1000, 'the root path alone must overflow every part of the head');
   const files = {
     '.claude/env-copy.json': '{"enabled":true}',
     '.claude/auto-merge.json': '{"enabled":true}',
-    'tasks/todo.md': '## Now\n' + big('- 😀やること\n', 4000),
-    'tasks/2026-09/29.md': '## 10:00 セッションレポート — ' + big('😀報告', 5000),
-    'dev/😀製品/kanban/board.md': big('- [ ] 😀作業\n', 50),
+    'dev/😀製品/kanban/board.md': big('- [ ] 😀作業\n  - 途中: 😀' + big('メモ', 100) + '\n', 50),
   };
   for (let i = 0; i < 30; i++) files[`plans/${big('😀議題', 20)}${i}/doc.md`] = 'x';
   for (let i = 0; i < 12; i++) files[`tmp/${big('😀', 40)}${i}.log`] = 'x';
@@ -121,12 +91,12 @@ test('with every section at its maximum, each block stays within its budget and 
   assert.deepStrictEqual(Object.keys(sizes).sort(), Object.keys(BUDGETS).sort());
   for (const [label, n] of Object.entries(sizes)) assert.ok(n <= BUDGETS[label], `${label}: ${n} > ${BUDGETS[label]}`);
   for (const [label, n] of Object.entries(sizes)) assert.ok(n > BUDGETS[label] - 10, `oversized inputs must fill every budget — ${label}: ${n}`);
-  assert.strictEqual(TOTAL_MAX, 9904);
+  assert.strictEqual(TOTAL_MAX, 6603);
   assert.ok(ctx.length <= TOTAL_MAX && ctx.length < 10000, `total ${ctx.length}`);
   assert.doesNotMatch(ctx, LONE_SURROGATE);
-  assert.match(ctx, /^=== CONTEXT: workspace root \S+… ===\n\n=== ENV COPY ===\nENV COPY: ON/);
+  assert.match(ctx, /^=== CONTEXT: harness root \S+… ===\n\n=== ENV COPY ===\nENV COPY: ON/);
   assert.match(ctx, /=== AUTO MERGE ===\nAUTO MERGE: ON/);
-  assert.match(ctx, /=== DOCUMENTS ===\nplans\/ — 30 files in 30 folders, not a repository yet — run: node "/);
+  assert.match(ctx, /=== DOCUMENTS ===\nplans\/ — 30 files in 30 folders, open tasks: 0, not a repository yet — run: node "/);
   const envAt = ctx.indexOf(ENV_LABEL);
   assert.ok(envAt <= ROOT_LINE_MAX && envAt > ROOT_LINE_MAX - 3, `root line: ${envAt}`);
   const autoAt = ctx.indexOf(AUTO_LABEL);
@@ -134,23 +104,6 @@ test('with every section at its maximum, each block stays within its budget and 
   assert.ok(autoAt > ENV_SHARE - 5, 'the root line and the env copy line must each still be given their whole share');
   const autoLen = sizes.HEAD - autoAt - AUTO_LABEL.length;
   assert.ok(autoLen <= AUTO_MAX && autoLen > AUTO_MAX - 3, `auto-merge line: ${autoLen}`);
-});
-
-const reportBlock = (ctx) => ctx.split('=== LATEST SESSION REPORT ===\n')[1].split('\n\n=== ')[0];
-
-test('non-journal entries in tasks/ are never mistaken for a day file', () => {
-  const ctx = inject({
-    'tasks/todo.md': report('todo', 'FROM-TODO'),
-    'tasks/notes/01.md': report('stray dir', 'FROM-NOTES-DIR'),
-    'tasks/2026-10': report('a file named like a month', 'FROM-MONTH-FILE'),
-    'tasks/2026-09/readme.txt': report('not a day file', 'FROM-README'),
-    'tasks/2026-09/30.md/inner.md': report('a dir named like a day', 'FROM-DAY-DIR'),
-    'tasks/2026-09/28.md': report('本物', 'REAL-DAY'),
-  });
-  const block = reportBlock(ctx);
-  assert.match(block, /^\[tasks\/2026-09\/28\.md\]/);
-  assert.match(block, /REAL-DAY/);
-  assert.doesNotMatch(block, /FROM-/);
 });
 
 test('leftovers in tmp/ are reported with size, not deleted', () => {
@@ -163,8 +116,7 @@ test('leftovers in tmp/ are reported with size, not deleted', () => {
 
 test('an empty or missing tmp/ adds no leftovers block', () => {
   assert.doesNotMatch(inject({}), /TMP LEFTOVERS/);
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'));
-  roots.push(root);
+  const root = newRoot();
   fs.mkdirSync(path.join(root, '.claude'));
   fs.mkdirSync(path.join(root, 'tmp'));
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: root }), env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: 'utf8' });
@@ -173,9 +125,9 @@ test('an empty or missing tmp/ adds no leftovers block', () => {
 
 const lastRoot = () => roots[roots.length - 1].split(path.sep).join('/');
 
-test('the first line names the workspace root as an absolute path with forward slashes', () => {
+test('the first line names the harness root as an absolute path with forward slashes', () => {
   const ctx = inject({});
-  assert.ok(ctx.startsWith(`=== CONTEXT: workspace root ${lastRoot()} ===\n\n=== ENV COPY ===\n`), ctx.slice(0, 200));
+  assert.ok(ctx.startsWith(`=== CONTEXT: harness root ${lastRoot()} ===\n\n=== ENV COPY ===\n`), ctx.slice(0, 200));
   assert.ok(path.isAbsolute(lastRoot()) && !lastRoot().includes('\\'), lastRoot());
 });
 
@@ -204,7 +156,7 @@ test('documents: plans/ alone is counted, and its top-level folders are listed m
         'plans/readme.md': 'x',
         'plans/alpha/a.md': 'x',
         'plans/alpha/deep/b.md': 'x',
-        'plans/beta/c.md': '- [ ] open tasks are counted in kanban folders only\n',
+        'plans/beta/c.md': '- [ ] open tasks are counted in plans too\n',
         // not documents: dot names, _archive, node_modules
         'plans/.obsidian/d.json': 'x',
         'plans/.gitignore': 'x',
@@ -215,7 +167,7 @@ test('documents: plans/ alone is counted, and its top-level folders are listed m
       (root) => age(root, { 'plans/alpha/deep/b.md': 5, 'plans/alpha/deep': 5, 'plans/alpha/a.md': 5, 'plans/alpha': 5, 'plans/beta/c.md': 1, 'plans/beta': 9 }),
     ),
   );
-  assert.strictEqual(block, `plans/ — 4 files in 3 folders${notRepo('plans')}\n  beta/ (1)\n  alpha/ (2)`);
+  assert.strictEqual(block, `plans/ — 4 files in 3 folders, open tasks: 1${notRepo('plans')}\n  beta/ (1)\n  alpha/ (2)`);
 });
 
 test('documents: every product kanban is listed in name order with its open tasks', () => {
@@ -238,30 +190,30 @@ test('documents: every product kanban is listed in name order with its open task
 
 test('documents: drafts in plans/_inbox are counted, and _inbox is not listed as a folder', () => {
   const block = docsBlock(inject({ 'plans/_inbox/draft-1.md': 'x', 'plans/_inbox/sub/draft-2.md': 'x', 'plans/_inbox/.gitkeep': '', 'plans/topic/a.md': 'x' }));
-  assert.strictEqual(block, `plans/ — 3 files in 3 folders, drafts in _inbox: 2${notRepo('plans')}\n  topic/ (1)`);
+  assert.strictEqual(block, `plans/ — 3 files in 3 folders, open tasks: 0, drafts in _inbox: 2${notRepo('plans')}\n  topic/ (1)`);
 });
 
 test('documents: a folder that is not a repository yet names the command that makes it one', () => {
-  const ctx = inject({ 'plans/a.md': 'x', 'dev/app/kanban/b.md': '- [ ] task\n', 'tasks/2026-09/29.md': report('x', 'y'), 'tmp/left.txt': 'x' });
+  const ctx = inject({ 'plans/a.md': 'x', 'dev/app/kanban/b.md': '- [ ] task\n', 'tmp/left.txt': 'x' });
   assert.strictEqual(
     docsBlock(ctx),
-    `plans/ — 1 files in 0 folders, not a repository yet — run: node "${lastRoot()}/.claude/scripts/docs-repo.mjs" init plans\n` +
+    `plans/ — 1 files in 0 folders, open tasks: 0, not a repository yet — run: node "${lastRoot()}/.claude/scripts/docs-repo.mjs" init plans\n` +
       `dev/app/kanban/ — 1 files in 0 folders, open tasks: 1, not a repository yet — run: node "${lastRoot()}/.claude/scripts/docs-repo.mjs" init dev/app/kanban`,
   );
   const at = (label) => ctx.indexOf(`=== ${label} ===`);
-  assert.ok(at('LATEST SESSION REPORT') < at('DOCUMENTS') && at('DOCUMENTS') < at('TMP LEFTOVERS'), 'DOCUMENTS sits between the report and the leftovers');
+  assert.ok(at('IN PROGRESS') < at('DOCUMENTS') && at('DOCUMENTS') < at('TMP LEFTOVERS'), 'DOCUMENTS sits between IN PROGRESS and the leftovers');
 });
 
 test('documents: a repository reports its unsaved changes, and nothing when it is clean', { skip: !HAS_GIT && 'git is not installed' }, () => {
   const dirty = docsBlock(inject({ 'plans/a.md': 'x', 'plans/topic/b.md': 'x' }, (root) => gitInit(path.join(root, 'plans'))));
-  assert.strictEqual(dirty, 'plans/ — 2 files in 1 folders, unsaved changes: 2\n  topic/ (1)');
+  assert.strictEqual(dirty, 'plans/ — 2 files in 1 folders, open tasks: 0, unsaved changes: 2\n  topic/ (1)');
   const clean = docsBlock(inject({}, (root) => gitInit(path.join(root, 'plans'))));
-  assert.strictEqual(clean, 'plans/ — 0 files in 0 folders');
+  assert.strictEqual(clean, 'plans/ — 0 files in 0 folders, open tasks: 0');
 });
 
 test('documents: when git cannot read the repository the count reads "?"', () => {
   const block = docsBlock(inject({ 'plans/.git': 'not a repository\n', 'plans/a.md': 'x' }));
-  assert.strictEqual(block, 'plans/ — 1 files in 0 folders, unsaved changes: ?');
+  assert.strictEqual(block, 'plans/ — 1 files in 0 folders, open tasks: 0, unsaved changes: ?');
 });
 
 test('documents: a link is never followed, neither inside a document folder nor in place of one', () => {
@@ -271,7 +223,7 @@ test('documents: a link is never followed, neither inside a document folder nor 
       fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'dev', 'app', 'kanban'), 'junction');
     }),
   );
-  assert.strictEqual(block, `plans/ — 1 files in 1 folders${notRepo('plans')}\n  topic/ (1)`);
+  assert.strictEqual(block, `plans/ — 1 files in 1 folders, open tasks: 0${notRepo('plans')}\n  topic/ (1)`);
 });
 
 test('documents: counting stops after 2,000 files and says so', () => {
@@ -279,7 +231,7 @@ test('documents: counting stops after 2,000 files and says so', () => {
   for (let i = 0; i < 2001; i++) files[`plans/big/${i}.md`] = '';
   // small is the older folder, so the walk reaches the limit inside big before it gets there
   const block = docsBlock(inject(files, (root) => age(root, { 'plans/small/a.md': 3, 'plans/small': 3 })));
-  assert.strictEqual(block, `plans/ — 2000+ files in 2+ folders${notRepo('plans')}\n  big/ (2000+)\n  small/ (0+)`);
+  assert.strictEqual(block, `plans/ — 2000+ files in 2+ folders, open tasks: 0+${notRepo('plans')}\n  big/ (2000+)\n  small/ (0+)`);
 });
 
 test('documents: folder rows that do not fit are cut and counted, and every folder keeps its header and its first rows', () => {
@@ -290,7 +242,7 @@ test('documents: folder rows that do not fit are cut and counted, and every fold
   assert.ok(block.length <= BUDGETS.DOCUMENTS - '\n=== DOCUMENTS ===\n'.length, `${block.length}`);
   assert.doesNotMatch(block, /\[trimmed\]/);
   const lines = block.split('\n');
-  assert.strictEqual(lines[0], `plans/ — 80 files in 80 folders${notRepo('plans')}`);
+  assert.strictEqual(lines[0], `plans/ — 80 files in 80 folders, open tasks: 0${notRepo('plans')}`);
   const kanbanAt = lines.indexOf(`dev/app/kanban/ — 3 files in 3 folders, open tasks: 3${notRepo('dev/app/kanban')}`);
   assert.ok(kanbanAt > 0, block);
   assert.deepStrictEqual(lines.slice(kanbanAt + 1).sort(), ['  next/ (1)', `  ${'n'.repeat(39)}…/ (1)`, '  now/ (1)']);
@@ -298,6 +250,68 @@ test('documents: folder rows that do not fit are cut and counted, and every fold
   assert.ok(planRows.length >= 15 && planRows.length < 80, `${planRows.length} rows`);
   assert.ok(planRows.every((l) => /^ {2}topic-\d\d-x{30}\/ \(1\)$/.test(l)), block);
   assert.strictEqual(lines[kanbanAt - 1], `  … ${80 - planRows.length} more`);
+});
+
+const progressBlock = (ctx) => ctx.split('=== IN PROGRESS ===\n')[1].split('\n\n=== ')[0];
+const NONE = '(nothing in progress)';
+
+test('in progress: a kanban task and a plans task with a note are listed with path, line, text and note', () => {
+  const ctx = inject({
+    'dev/app/kanban/board.md': '# Board\n- [ ] カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01\n  - 途中: 国内分は実装済み\n',
+    'plans/topic/work.md': '- [ ] 計画の見直し\n  * 途中：全角コロンの注記\n',
+  });
+  const lines = progressBlock(ctx).split('\n').sort();
+  assert.deepStrictEqual(lines, [
+    '- dev/app/kanban/board.md:2 カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01 — 途中: 国内分は実装済み',
+    '- plans/topic/work.md:1 計画の見直し — 途中: 全角コロンの注記',
+  ]);
+});
+
+test('in progress: done tasks, tasks without a note and archived or inbox files are not listed', () => {
+  const ctx = inject({
+    'dev/app/kanban/a.md': '- [x] done\n  - 途中: not open\n- [ ] no note\n  - something else\n- [ ] counted\n  - 途中: LISTED\n',
+    'dev/app/kanban/_archive/old.md': '- [ ] archived\n  - 途中: ARCHIVED\n',
+    'plans/_inbox/draft.md': '- [ ] draft\n  - 途中: DRAFT\n',
+  });
+  assert.strictEqual(progressBlock(ctx), '- dev/app/kanban/a.md:5 counted — 途中: LISTED');
+});
+
+test('in progress: a note after a blank line, or at the same indentation, is not counted', () => {
+  const ctx = inject({
+    'plans/a.md': '- [ ] blank between\n\n  - 途中: BLANK\n- [ ] same level\n- 途中: SAME\n  - [ ] nested task\n    - 途中: NESTED-OK\n',
+  });
+  assert.strictEqual(progressBlock(ctx), '- plans/a.md:6 nested task — 途中: NESTED-OK');
+});
+
+test('in progress: the most recently modified file comes first, then by line', () => {
+  const ctx = inject(
+    {
+      'plans/old.md': '- [ ] o1\n  - 途中: x\n',
+      'plans/new.md': '- [ ] n1\n  - 途中: x\n- [ ] n2\n  - 途中: y\n',
+      'dev/app/kanban/mid.md': '- [ ] m1\n  - 途中: x\n',
+    },
+    (root) => age(root, { 'plans/old.md': 9, 'dev/app/kanban/mid.md': 4, 'plans/new.md': 1 }),
+  );
+  assert.deepStrictEqual(
+    progressBlock(ctx).split('\n').map((l) => l.split(' ')[1]),
+    ['plans/new.md:1', 'plans/new.md:3', 'dev/app/kanban/mid.md:1', 'plans/old.md:1'],
+  );
+});
+
+test('in progress: long text is clipped to 100 and 160 characters and the block to its budget', () => {
+  const one = inject({ 'plans/a.md': `- [ ] ${'あ'.repeat(300)}\n  - 途中: ${'い'.repeat(300)}\n` });
+  assert.strictEqual(progressBlock(one), `- plans/a.md:1 ${'あ'.repeat(99)}… — 途中: ${'い'.repeat(159)}…`);
+  const files = {};
+  for (let i = 0; i < 40; i++) files[`plans/f${i}.md`] = `- [ ] task ${i}\n  - 途中: ${'い'.repeat(150)}\n`;
+  const ctx = inject(files);
+  const size = ctx.slice(ctx.indexOf('\n=== IN PROGRESS ===\n')).split('\n\n=== ')[0].length;
+  assert.ok(size <= BUDGETS['IN PROGRESS'] && size > BUDGETS['IN PROGRESS'] - 10, `${size}`);
+  assert.match(progressBlock(ctx), /\[trimmed\]$/);
+});
+
+test('in progress: nothing in progress, or no document folder at all, prints the fallback line', () => {
+  assert.strictEqual(progressBlock(inject({})), NONE);
+  assert.strictEqual(progressBlock(inject({ 'plans/a.md': '- [ ] open but no note\n' })), NONE);
 });
 
 const envBlock = (ctx) => ctx.split('=== ENV COPY ===\n')[1].split('\n\n=== ')[0];
@@ -320,7 +334,7 @@ const autoBlock = (ctx) => ctx.split('=== AUTO MERGE ===\n')[1].split('\n\n=== '
 test('auto-merge OFF: one line saying the owner merges every PR, no merge command', () => {
   const ctx = inject({});
   assert.strictEqual(autoBlock(ctx), 'AUTO MERGE: OFF — the owner merges every PR');
-  assert.ok(ctx.indexOf('=== ENV COPY ===') < ctx.indexOf('=== AUTO MERGE ===') && ctx.indexOf('=== AUTO MERGE ===') < ctx.indexOf('=== TODO ==='));
+  assert.ok(ctx.indexOf('=== ENV COPY ===') < ctx.indexOf('=== AUTO MERGE ===') && ctx.indexOf('=== AUTO MERGE ===') < ctx.indexOf('=== IN PROGRESS ==='));
 });
 
 test('auto-merge ON: one line with the CI rule, the absolute merge command and the limits', () => {

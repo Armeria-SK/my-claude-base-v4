@@ -18,8 +18,8 @@ const SCRIPT_REL = path.join('.claude', 'scripts', 'validate.mjs');
 
 // Written out here, not imported: dropping a check or a name from validate.mjs must turn a test red.
 const CHECK_NAMES = ['settings', 'wiring-exists', 'wiring-complete', 'requires', 'switch-commands', 'skills', 'claude-md-budget', 'rules-budget', 'removed-machinery', 'gitignore'];
-const IGNORED = ['/tasks/', '/tmp/', '/plans/', '/dev/', '.claude/env-copy.json', '.claude/auto-merge.json'];
-const REMOVED = ['fable-mode', 'enforce-model-tier', 'quality-loop', 'CLAUDE.md §', 'planner-deep', 'reviewer-deep', 'lessons-archive', 'deviations.md'];
+const IGNORED = ['.claude/logs/', '/tmp/', '/plans/', '/dev/', '.claude/env-copy.json', '.claude/auto-merge.json'];
+const REMOVED = ['fable-mode', 'enforce-model-tier', 'quality-loop', 'CLAUDE.md §', 'planner-deep', 'reviewer-deep', 'lessons-archive', 'deviations.md', 'tasks/todo', 'LATEST SESSION REPORT'];
 
 const roots = [];
 const cleanup = () => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); };

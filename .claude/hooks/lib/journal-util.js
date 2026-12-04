@@ -1,6 +1,5 @@
 // Shared helper for session-start.js / block-destructive-fs.js / block-worktree-outside-tmp.js.
-// The filename is historical: the journal (tasks/YYYY-MM/DD.md) now holds only the human reports
-// appended by /save-session, and no hook writes to it, so the only helper left is projectRoot.
+// The filename is historical: the session journal is gone, and the only helper left is projectRoot.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +7,7 @@ const path = require('node:path');
 // Resolve the workspace root defensively: normalize each candidate (path.resolve absorbs
 // drive-relative forms like "D:workspace" — a real incident class), then walk up
 // until a directory containing .claude/ is found. Prevents a malformed cwd from silently
-// planting a tasks/ tree in the wrong place.
+// planting files in the wrong place.
 function projectRoot(payload) {
   const candidates = [process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()];
   for (let c of candidates) {
