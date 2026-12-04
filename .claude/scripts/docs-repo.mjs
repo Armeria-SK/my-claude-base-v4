@@ -96,8 +96,33 @@ export function ensureExcluded(root, folder) {
   return 'added';
 }
 
+// Files under kanban/ that the product repository itself already tracks. The exclude entry only
+// hides untracked files, so these would keep being committed and pushed with the product.
+export function trackedByProduct(root, folder) {
+  if (!folder.product) return 0;
+  const product = path.join(root, 'dev', folder.product);
+  if (!fs.existsSync(path.join(product, '.git'))) return 0;
+  const r = git(product, ['ls-files', '--', 'kanban']);
+  return r.ok && r.out ? r.out.split('\n').length : 0;
+}
+
+function trackedMessage(root, folder, n) {
+  const product = path.join(root, 'dev', folder.product).split(path.sep).join('/');
+  return (
+    'the ' + folder.product + ' repository itself tracks ' + n + ' file' + (n === 1 ? '' : 's') + ' under kanban/, ' +
+    'so they keep going to GitHub with the product. With the owner\'s yes, run: git -C ' + product +
+    ' rm -r --cached kanban   then commit that in the product repository (the files stay on disk)'
+  );
+}
+
+function refuseIfTracked(root, folder) {
+  const n = trackedByProduct(root, folder);
+  if (n > 0) throw new Error(trackedMessage(root, folder, n));
+}
+
 export function init(root, input) {
   const folder = resolveFolder(root, input);
+  refuseIfTracked(root, folder);
   const lines = [];
   fs.mkdirSync(folder.abs, { recursive: true });
   if (!isOwnRepo(folder.abs)) {
@@ -125,6 +150,7 @@ export function init(root, input) {
 
 export function save(root, input, message) {
   const folder = resolveFolder(root, input);
+  refuseIfTracked(root, folder);
   const lines = [];
   if (!fs.existsSync(folder.abs) || !isOwnRepo(folder.abs)) lines.push(...init(root, input));
   ensurePrePush(folder.abs);
@@ -176,8 +202,11 @@ export function status(root, input) {
       lines.push(rel + ': missing');
       continue;
     }
+    const tracked = trackedByProduct(root, folder);
     if (!isOwnRepo(folder.abs)) {
-      lines.push(rel + ': NOT A REPOSITORY (run: init ' + rel + ')');
+      lines.push(
+        rel + ': NOT A REPOSITORY (run: init ' + rel + ')' + (tracked ? ' | WARNING ' + trackedMessage(root, folder, tracked) : '')
+      );
       continue;
     }
     const dirty = git(folder.abs, ['status', '--porcelain']).out;
@@ -190,6 +219,7 @@ export function status(root, input) {
       hookOk = fs.readFileSync(path.join(folder.abs, '.git', 'hooks', 'pre-push'), 'utf8') === PRE_PUSH;
     } catch {}
     const warn = [];
+    if (tracked) warn.push(trackedMessage(root, folder, tracked));
     if (remotes) warn.push('HAS REMOTE: ' + remotes.split('\n').join(',') + ' (remove it)');
     if (!hookOk) warn.push('push guard missing (run: save ' + rel + ')');
     if (folder.product && ensureExcludedCheck(root, folder) === false) {

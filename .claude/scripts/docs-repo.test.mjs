@@ -117,6 +117,31 @@ test('a kanban folder made before the product repository is excluded on the next
   assert.strictEqual(git(product, 'status', '--porcelain').out, '');
 });
 
+test('a kanban folder the product repository already tracks is refused, with the way out', () => {
+  const root = fixture();
+  const product = path.join(root, 'dev', 'app');
+  fs.mkdirSync(product, { recursive: true });
+  assert.strictEqual(git(product, 'init', '-b', 'main').status, 0);
+  git(product, 'config', 'user.name', 't');
+  git(product, 'config', 'user.email', 't@example.invalid');
+  write(root, 'dev/app/kanban/todo.md', '- [ ] old task\n');
+  git(product, 'add', '-A');
+  assert.strictEqual(git(product, 'commit', '-q', '-m', 'track kanban').status, 0);
+
+  const refusal = /the app repository itself tracks 1 file under kanban\/.*rm -r --cached kanban/;
+  assert.throws(() => init(root, 'dev/app/kanban'), refusal);
+  assert.throws(() => save(root, 'dev/app/kanban'), refusal);
+  assert.strictEqual(fs.existsSync(path.join(product, 'kanban', '.git')), false);
+  assert.match(status(root, 'dev/app/kanban')[0], /NOT A REPOSITORY .* WARNING the app repository itself tracks 1 file/);
+
+  // Once the product stops tracking it, the folder becomes its own repository and stays hidden.
+  assert.strictEqual(git(product, 'rm', '-r', '-q', '--cached', 'kanban').status, 0);
+  assert.strictEqual(git(product, 'commit', '-q', '-m', 'stop tracking kanban').status, 0);
+  assert.match(init(root, 'dev/app/kanban')[0], /^INIT dev\/app\/kanban/);
+  assert.strictEqual(git(product, 'status', '--porcelain').out, '');
+  assert.ok(fs.existsSync(path.join(product, 'kanban', 'todo.md')));
+});
+
 test('pushing a document repository is rejected even when a remote is added by hand', () => {
   const root = fixture();
   init(root, 'plans');
