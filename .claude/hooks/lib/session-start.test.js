@@ -76,8 +76,10 @@ test('with every section at its maximum, each block stays within its budget and 
   const files = {
     '.claude/env-copy.json': '{"enabled":true}',
     '.claude/auto-merge.json': '{"enabled":true}',
-    'dev/😀製品/kanban/board.md': big('- [ ] 😀作業\n  - 途中: 😀' + big('メモ', 100) + '\n', 50),
+    'dev/😀製品/docs/.git': 'x',
+    'dev/😀製品/docs/board.md': big('- [ ] 😀作業\n  - 途中: 😀' + big('メモ', 100) + '\n', 50),
   };
+  for (const n of 'abcdefgh') files[`dev/${big('😀製品', 20)}${n}/docs/.git`] = 'x';
   for (let i = 0; i < 30; i++) files[`plans/${big('😀議題', 20)}${i}/doc.md`] = 'x';
   for (let i = 0; i < 12; i++) files[`tmp/${big('😀', 40)}${i}.log`] = 'x';
   for (const [rel, text] of Object.entries(files)) {
@@ -146,7 +148,7 @@ const gitInit = (dir) => assert.strictEqual(spawnSync('git', ['init', '-q', dir]
 
 test('documents: with no document folder at all, one line names the command that creates plans/', () => {
   assert.strictEqual(docsBlock(inject({})), `none yet — create plans/ with: ${initCmd('plans')}`);
-  assert.strictEqual(docsBlock(inject({ 'dev/app/src/index.js': 'a product without a kanban folder' })), `none yet — create plans/ with: ${initCmd('plans')}`);
+  assert.strictEqual(docsBlock(inject({ 'dev/app/src/index.js': 'a product without a docs folder' })), `none yet — create plans/ with: ${initCmd('plans')}`);
 });
 
 test('documents: plans/ alone is counted, and its top-level folders are listed most recently modified first', () => {
@@ -170,22 +172,31 @@ test('documents: plans/ alone is counted, and its top-level folders are listed m
   assert.strictEqual(block, `plans/ — 4 files in 3 folders, open tasks: 1${notRepo('plans')}\n  beta/ (1)\n  alpha/ (2)`);
 });
 
-test('documents: every product kanban is listed in name order with its open tasks', () => {
+test('documents: every product docs is listed in name order with its open tasks', () => {
   const block = docsBlock(
     inject({
-      'dev/zeta/kanban/todo.md': 'nothing open\n- [x] done\n',
-      'dev/app/kanban/board.md': '# Board\n- [ ] one\n- [x] done\n  - [ ] nested\n- [ ]\n```\n- [ ] an example inside a code block\n```\n',
-      'dev/app/kanban/sprint/next.md': '- [ ] two\r\n- [X] done\r\n',
-      'dev/app/kanban/notes.txt': '- [ ] not a Markdown file\n',
-      'dev/app/kanban/_archive/old.md': '- [ ] archived\n',
-      'dev/lib/src/index.js': 'a product without a kanban folder',
+      'dev/zeta/docs/.git': 'x',
+      'dev/app/docs/.git': 'x',
+      'dev/zeta/docs/todo.md': 'nothing open\n- [x] done\n',
+      'dev/app/docs/board.md': '# Board\n- [ ] one\n- [x] done\n  - [ ] nested\n- [ ]\n```\n- [ ] an example inside a code block\n```\n',
+      'dev/app/docs/sprint/next.md': '- [ ] two\r\n- [X] done\r\n',
+      'dev/app/docs/notes.txt': '- [ ] not a Markdown file\n',
+      'dev/app/docs/_archive/old.md': '- [ ] archived\n',
+      'dev/lib/src/index.js': 'a product without a docs folder',
     }),
   );
   assert.strictEqual(
     block,
-    `dev/app/kanban/ — 3 files in 1 folders, open tasks: 3${notRepo('dev/app/kanban')}\n  sprint/ (1)\n` +
-      `dev/zeta/kanban/ — 1 files in 0 folders, open tasks: 0${notRepo('dev/zeta/kanban')}`,
+    'dev/app/docs/ — 3 files in 1 folders, open tasks: 3, unsaved changes: ?\n  sprint/ (1)\n' +
+      'dev/zeta/docs/ — 1 files in 0 folders, open tasks: 0, unsaved changes: ?',
   );
+});
+
+test('documents: a product docs/ that is not its own local repo is skipped, with no init suggestion', () => {
+  const ctx = inject({ 'plans/a.md': 'x', 'dev/site/docs/index.md': '- [ ] checklist\n  - 途中: PRODUCT\n' });
+  assert.strictEqual(docsBlock(ctx), `plans/ — 1 files in 0 folders, open tasks: 0${notRepo('plans')}`);
+  assert.doesNotMatch(ctx, /dev\/site|PRODUCT/);
+  assert.strictEqual(docsBlock(inject({ 'dev/site/docs/index.md': 'x' })), `none yet — create plans/ with: ${initCmd('plans')}`);
 });
 
 test('documents: drafts in plans/_inbox are counted, and _inbox is not listed as a folder', () => {
@@ -194,12 +205,8 @@ test('documents: drafts in plans/_inbox are counted, and _inbox is not listed as
 });
 
 test('documents: a folder that is not a repository yet names the command that makes it one', () => {
-  const ctx = inject({ 'plans/a.md': 'x', 'dev/app/kanban/b.md': '- [ ] task\n', 'tmp/left.txt': 'x' });
-  assert.strictEqual(
-    docsBlock(ctx),
-    `plans/ — 1 files in 0 folders, open tasks: 0, not a repository yet — run: node "${lastRoot()}/.claude/scripts/docs-repo.mjs" init plans\n` +
-      `dev/app/kanban/ — 1 files in 0 folders, open tasks: 1, not a repository yet — run: node "${lastRoot()}/.claude/scripts/docs-repo.mjs" init dev/app/kanban`,
-  );
+  const ctx = inject({ 'plans/a.md': 'x', 'tmp/left.txt': 'x' });
+  assert.strictEqual(docsBlock(ctx), `plans/ — 1 files in 0 folders, open tasks: 0${notRepo('plans')}`);
   const at = (label) => ctx.indexOf(`=== ${label} ===`);
   assert.ok(at('IN PROGRESS') < at('DOCUMENTS') && at('DOCUMENTS') < at('TMP LEFTOVERS'), 'DOCUMENTS sits between IN PROGRESS and the leftovers');
 });
@@ -220,7 +227,7 @@ test('documents: a link is never followed, neither inside a document folder nor 
   const block = docsBlock(
     inject({ 'plans/topic/a.md': 'x', 'outside/one.md': '- [ ] task\n', 'outside/two.md': 'x', 'dev/app/readme.md': 'x' }, (root) => {
       fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'plans', 'linked'), 'junction');
-      fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'dev', 'app', 'kanban'), 'junction');
+      fs.symlinkSync(path.join(root, 'outside'), path.join(root, 'dev', 'app', 'docs'), 'junction');
     }),
   );
   assert.strictEqual(block, `plans/ — 1 files in 1 folders, open tasks: 0${notRepo('plans')}\n  topic/ (1)`);
@@ -237,43 +244,46 @@ test('documents: counting stops after 2,000 files and says so', () => {
 test('documents: folder rows that do not fit are cut and counted, and every folder keeps its header and its first rows', () => {
   const files = {};
   for (let i = 0; i < 80; i++) files[`plans/topic-${String(i).padStart(2, '0')}-${'x'.repeat(30)}/doc.md`] = 'x';
-  for (const name of ['now', 'next', 'n'.repeat(100)]) files[`dev/app/kanban/${name}/list.md`] = '- [ ] task\n';
+  files['dev/app/docs/.git'] = 'x';
+  for (const name of ['now', 'next', 'n'.repeat(100)]) files[`dev/app/docs/${name}/list.md`] = '- [ ] task\n';
   const block = docsBlock(inject(files));
   assert.ok(block.length <= BUDGETS.DOCUMENTS - '\n=== DOCUMENTS ===\n'.length, `${block.length}`);
   assert.doesNotMatch(block, /\[trimmed\]/);
   const lines = block.split('\n');
   assert.strictEqual(lines[0], `plans/ — 80 files in 80 folders, open tasks: 0${notRepo('plans')}`);
-  const kanbanAt = lines.indexOf(`dev/app/kanban/ — 3 files in 3 folders, open tasks: 3${notRepo('dev/app/kanban')}`);
-  assert.ok(kanbanAt > 0, block);
-  assert.deepStrictEqual(lines.slice(kanbanAt + 1).sort(), ['  next/ (1)', `  ${'n'.repeat(39)}…/ (1)`, '  now/ (1)']);
-  const planRows = lines.slice(1, kanbanAt - 1);
+  const docsAt = lines.indexOf(`dev/app/docs/ — 3 files in 3 folders, open tasks: 3, unsaved changes: ?`);
+  assert.ok(docsAt > 0, block);
+  assert.deepStrictEqual(lines.slice(docsAt + 1).sort(), ['  next/ (1)', `  ${'n'.repeat(39)}…/ (1)`, '  now/ (1)']);
+  const planRows = lines.slice(1, docsAt - 1);
   assert.ok(planRows.length >= 15 && planRows.length < 80, `${planRows.length} rows`);
   assert.ok(planRows.every((l) => /^ {2}topic-\d\d-x{30}\/ \(1\)$/.test(l)), block);
-  assert.strictEqual(lines[kanbanAt - 1], `  … ${80 - planRows.length} more`);
+  assert.strictEqual(lines[docsAt - 1], `  … ${80 - planRows.length} more`);
 });
 
 const progressBlock = (ctx) => ctx.split('=== IN PROGRESS ===\n')[1].split('\n\n=== ')[0];
 const NONE = '(nothing in progress)';
 
-test('in progress: a kanban task and a plans task with a note are listed with path, line, text and note', () => {
+test('in progress: a docs task and a plans task with a note are listed with path, line, text and note', () => {
   const ctx = inject({
-    'dev/app/kanban/board.md': '# Board\n- [ ] カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01\n  - 途中: 国内分は実装済み\n',
+    'dev/app/docs/.git': 'x',
+    'dev/app/docs/board.md': '# Board\n- [ ] カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01\n  - 途中: 国内分は実装済み\n',
     'plans/topic/work.md': '- [ ] 計画の見直し\n  * 途中：全角コロンの注記\n',
   });
   const lines = progressBlock(ctx).split('\n').sort();
   assert.deepStrictEqual(lines, [
-    '- dev/app/kanban/board.md:2 カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01 — 途中: 国内分は実装済み',
+    '- dev/app/docs/board.md:2 カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01 — 途中: 国内分は実装済み',
     '- plans/topic/work.md:1 計画の見直し — 途中: 全角コロンの注記',
   ]);
 });
 
 test('in progress: done tasks, tasks without a note and archived or inbox files are not listed', () => {
   const ctx = inject({
-    'dev/app/kanban/a.md': '- [x] done\n  - 途中: not open\n- [ ] no note\n  - something else\n- [ ] counted\n  - 途中: LISTED\n',
-    'dev/app/kanban/_archive/old.md': '- [ ] archived\n  - 途中: ARCHIVED\n',
+    'dev/app/docs/.git': 'x',
+    'dev/app/docs/a.md': '- [x] done\n  - 途中: not open\n- [ ] no note\n  - something else\n- [ ] counted\n  - 途中: LISTED\n',
+    'dev/app/docs/_archive/old.md': '- [ ] archived\n  - 途中: ARCHIVED\n',
     'plans/_inbox/draft.md': '- [ ] draft\n  - 途中: DRAFT\n',
   });
-  assert.strictEqual(progressBlock(ctx), '- dev/app/kanban/a.md:5 counted — 途中: LISTED');
+  assert.strictEqual(progressBlock(ctx), '- dev/app/docs/a.md:5 counted — 途中: LISTED');
 });
 
 test('in progress: a note after a blank line, or at the same indentation, is not counted', () => {
@@ -288,13 +298,14 @@ test('in progress: the most recently modified file comes first, then by line', (
     {
       'plans/old.md': '- [ ] o1\n  - 途中: x\n',
       'plans/new.md': '- [ ] n1\n  - 途中: x\n- [ ] n2\n  - 途中: y\n',
-      'dev/app/kanban/mid.md': '- [ ] m1\n  - 途中: x\n',
+      'dev/app/docs/.git': 'x',
+      'dev/app/docs/mid.md': '- [ ] m1\n  - 途中: x\n',
     },
-    (root) => age(root, { 'plans/old.md': 9, 'dev/app/kanban/mid.md': 4, 'plans/new.md': 1 }),
+    (root) => age(root, { 'plans/old.md': 9, 'dev/app/docs/mid.md': 4, 'plans/new.md': 1 }),
   );
   assert.deepStrictEqual(
     progressBlock(ctx).split('\n').map((l) => l.split(' ')[1]),
-    ['plans/new.md:1', 'plans/new.md:3', 'dev/app/kanban/mid.md:1', 'plans/old.md:1'],
+    ['plans/new.md:1', 'plans/new.md:3', 'dev/app/docs/mid.md:1', 'plans/old.md:1'],
   );
 });
 

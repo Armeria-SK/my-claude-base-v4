@@ -1,7 +1,7 @@
-// Tests for kanban.mjs. Run from the workspace root:
+// Tests for docs.mjs. Run from the workspace root:
 //   node --test ".claude/scripts/*.test.mjs"
 //
-// Fixtures are created under <repo root>/tmp/test-kanban-<pid>-<counter>/ and are
+// Fixtures are created under <repo root>/tmp/test-docs-<pid>-<counter>/ and are
 // removed in after() (and once more on process exit), even when a test fails.
 
 import { after, describe, test } from 'node:test';
@@ -25,11 +25,11 @@ import {
   parseTasks,
   renderHtml,
   scan,
-} from './kanban.mjs';
+} from './docs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
-const SCRIPT = path.join(HERE, 'kanban.mjs');
+const SCRIPT = path.join(HERE, 'docs.mjs');
 const TMP_DIR = path.join(REPO_ROOT, 'tmp');
 
 // Special characters are built from code points so the source stays plain.
@@ -48,15 +48,22 @@ const createdRoots = [];
 const createdLinks = [];
 let counter = 0;
 
-function makeRoot(tree = {}) {
+// A product's docs/ counts only when it has its own .git (as docs-repo.mjs init makes it); `plain`
+// leaves that marker out, like a product's own documentation folder.
+function makeRoot(tree = {}, plain = false) {
   counter += 1;
-  const dir = path.join(TMP_DIR, `test-kanban-${process.pid}-${counter}`);
+  const dir = path.join(TMP_DIR, `test-docs-${process.pid}-${counter}`);
   fs.mkdirSync(dir, { recursive: true });
   createdRoots.push(dir);
   for (const [rel, content] of Object.entries(tree)) {
     const full = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, content, 'utf8');
+  }
+  for (const rel of plain ? [] : Object.keys(tree)) {
+    const m = /^(dev\/[^/]+\/docs)\//.exec(rel);
+    const marker = m && path.join(dir, ...m[1].split('/'), '.git');
+    if (m && !fs.existsSync(marker)) fs.writeFileSync(marker, 'gitdir: x\n');
   }
   return dir;
 }
@@ -111,7 +118,7 @@ function sha1Prefix(text) {
 }
 
 function dataBlock(html) {
-  const open = '<script id="kanban-data" type="application/json">';
+  const open = '<script id="docs-data" type="application/json">';
   const start = html.indexOf(open);
   assert.notEqual(start, -1, 'data element is present');
   const end = html.indexOf('</script>', start);
@@ -132,7 +139,7 @@ function allTasks(model) {
 function syntheticModel({ count, titleLength = 20, detailLength = 0, perFile = 100 }) {
   const files = [];
   for (let i = 0; i < count; i++) {
-    if (i % perFile === 0) files.push({ path: `dev/big/kanban/f${files.length}.md`, open: 0, done: 0, tasks: [] });
+    if (i % perFile === 0) files.push({ path: `dev/big/docs/f${files.length}.md`, open: 0, done: 0, tasks: [] });
     const file = files[files.length - 1];
     file.tasks.push({
       id: i.toString(16).padStart(8, '0'),
@@ -517,24 +524,24 @@ describe('parseTasks', () => {
 
 describe('scan and buildModel', () => {
   const tree = {
-    'dev/beta/kanban/z.md': '- [ ] beta z\n',
-    'dev/beta/kanban/a/b.md': '# H\n- [ ] beta a/b\n- [x] done 1\n',
-    'dev/beta/kanban/a-b.md': '- [ ] beta a-b\n',
-    'dev/beta/kanban/B.md': '- [ ] beta B\n',
-    'dev/beta/kanban/UPPER.MD': '- [ ] beta upper\n',
-    'dev/beta/kanban/done-only.md': '- [x] done 2\n- [x] done 3\n',
-    'dev/beta/kanban/no-tasks.md': 'just text\n',
-    'dev/beta/kanban/_archive/old.md': '- [ ] archived\n',
-    'dev/beta/kanban/.git/x.md': '- [ ] in dot git\n',
-    'dev/beta/kanban/.obsidian/y.md': '- [ ] in dot dir\n',
-    'dev/beta/kanban/node_modules/pkg/readme.md': '- [ ] in node_modules\n',
-    'dev/beta/kanban/notes.txt': '- [ ] in a txt file\n',
-    'dev/beta/kanban/sub/deep/more.md': '- [ ] beta deep\n',
-    'dev/beta/kanban/sub/_archive/x.md': '- [ ] nested archive\n',
-    'dev/beta/src/readme.md': '- [ ] outside kanban\n',
-    'dev/alpha/kanban/only.md': '- [ ] alpha only\n- [x] done 4\n',
-    'dev/nokanban/readme.md': '- [ ] product without kanban\n',
-    'dev/kanban-file/kanban': 'a file named kanban, not a directory\n',
+    'dev/beta/docs/z.md': '- [ ] beta z\n',
+    'dev/beta/docs/a/b.md': '# H\n- [ ] beta a/b\n- [x] done 1\n',
+    'dev/beta/docs/a-b.md': '- [ ] beta a-b\n',
+    'dev/beta/docs/B.md': '- [ ] beta B\n',
+    'dev/beta/docs/UPPER.MD': '- [ ] beta upper\n',
+    'dev/beta/docs/done-only.md': '- [x] done 2\n- [x] done 3\n',
+    'dev/beta/docs/no-tasks.md': 'just text\n',
+    'dev/beta/docs/_archive/old.md': '- [ ] archived\n',
+    'dev/beta/docs/.git/x.md': '- [ ] in dot git\n',
+    'dev/beta/docs/.obsidian/y.md': '- [ ] in dot dir\n',
+    'dev/beta/docs/node_modules/pkg/readme.md': '- [ ] in node_modules\n',
+    'dev/beta/docs/notes.txt': '- [ ] in a txt file\n',
+    'dev/beta/docs/sub/deep/more.md': '- [ ] beta deep\n',
+    'dev/beta/docs/sub/_archive/x.md': '- [ ] nested archive\n',
+    'dev/beta/src/readme.md': '- [ ] outside docs\n',
+    'dev/alpha/docs/only.md': '- [ ] alpha only\n- [x] done 4\n',
+    'dev/nodocs/readme.md': '- [ ] product without docs\n',
+    'dev/docs-file/docs': 'a file named docs, not a directory\n',
     'dev/stray.md': '- [ ] directly in dev\n',
   };
 
@@ -549,14 +556,14 @@ describe('scan and buildModel', () => {
     assert.deepEqual(
       scanned[1].files.map((f) => f.path),
       [
-        'dev/beta/kanban/B.md',
-        'dev/beta/kanban/UPPER.MD',
-        'dev/beta/kanban/a-b.md',
-        'dev/beta/kanban/a/b.md',
-        'dev/beta/kanban/done-only.md',
-        'dev/beta/kanban/no-tasks.md',
-        'dev/beta/kanban/sub/deep/more.md',
-        'dev/beta/kanban/z.md',
+        'dev/beta/docs/B.md',
+        'dev/beta/docs/UPPER.MD',
+        'dev/beta/docs/a-b.md',
+        'dev/beta/docs/a/b.md',
+        'dev/beta/docs/done-only.md',
+        'dev/beta/docs/no-tasks.md',
+        'dev/beta/docs/sub/deep/more.md',
+        'dev/beta/docs/z.md',
       ],
     );
     assert.deepEqual(
@@ -567,6 +574,14 @@ describe('scan and buildModel', () => {
     assert.deepEqual(texts, ['alpha only', 'beta B', 'beta upper', 'beta a-b', 'beta a/b', 'beta deep', 'beta z']);
     // Same input, same output.
     assert.deepEqual(scan(root), scanned);
+  });
+
+  test('a product docs/ without its own .git is skipped silently, and is not a known product', () => {
+    const root = makeRoot({ 'dev/site/docs/index.md': '- [ ] product checklist\n', 'dev/app/docs/t.md': '- [ ] real\n' }, true);
+    fs.writeFileSync(path.join(root, 'dev', 'app', 'docs', '.git'), 'gitdir: x\n');
+    assert.deepEqual(listProducts(root), ['app']);
+    assert.deepEqual(scan(root).map((g) => g.name), ['app']);
+    assert.throws(() => scan(root, 'site'), /見つかりません/);
   });
 
   test('collects plans as the first group, skipping _inbox, _archive and dot folders', () => {
@@ -607,13 +622,13 @@ describe('scan and buildModel', () => {
     );
     assert.deepEqual(
       only[0].files.map((f) => f.path),
-      ['dev/alpha/kanban/only.md'],
+      ['dev/alpha/docs/only.md'],
     );
     assert.throws(() => scan(root, 'gamma'), /gamma/);
-    assert.throws(() => scan(root, 'nokanban'), /nokanban/);
-    assert.throws(() => scan(root, 'kanban-file'), /kanban-file/);
+    assert.throws(() => scan(root, 'nodocs'), /nodocs/);
+    assert.throws(() => scan(root, 'docs-file'), /docs-file/);
     for (const bad of ['', '.', '..', '../beta', 'beta/..', 'a/b', 'a\\b', 'beta/', '\\beta', 'be..ta']) {
-      assert.throws(() => scan(root, bad), { name: 'KanbanError' }, `rejects ${JSON.stringify(bad)}`);
+      assert.throws(() => scan(root, bad), { name: 'DocsError' }, `rejects ${JSON.stringify(bad)}`);
     }
   });
 
@@ -621,22 +636,22 @@ describe('scan and buildModel', () => {
     const root = makeRoot({ 'readme.md': '- [ ] not scanned\n' });
     assert.deepEqual(listProducts(root), []);
     assert.deepEqual(scan(root), []);
-    assert.throws(() => scan(root, 'alpha'), { name: 'KanbanError' });
+    assert.throws(() => scan(root, 'alpha'), { name: 'DocsError' });
   });
 
   test('does not follow symlinks or junctions', (t) => {
     const root = makeRoot({
-      'dev/p/kanban/real.md': '- [ ] real\n',
+      'dev/p/docs/real.md': '- [ ] real\n',
       'outside/linked.md': '- [ ] reached through a link\n',
-      'elsewhere/kanban/x.md': '- [ ] product reached through a link\n',
+      'elsewhere/docs/x.md': '- [ ] product reached through a link\n',
     });
-    const inner = makeDirLink(path.join(root, 'outside'), path.join(root, 'dev', 'p', 'kanban', 'link'));
+    const inner = makeDirLink(path.join(root, 'outside'), path.join(root, 'dev', 'p', 'docs', 'link'));
     const product = makeDirLink(path.join(root, 'elsewhere'), path.join(root, 'dev', 'q'));
     if (!inner || !product) {
       t.skip('directory links cannot be created here');
       return;
     }
-    assert.ok(fs.existsSync(path.join(root, 'dev', 'p', 'kanban', 'link', 'linked.md')), 'the link works');
+    assert.ok(fs.existsSync(path.join(root, 'dev', 'p', 'docs', 'link', 'linked.md')), 'the link works');
     assert.deepEqual(listProducts(root), ['p']);
     const texts = scan(root).flatMap((p) => p.files.flatMap((f) => f.tasks.map((task) => task.text)));
     assert.deepEqual(texts, ['real']);
@@ -654,16 +669,16 @@ describe('scan and buildModel', () => {
     assert.deepEqual(
       model.products.map((p) => [p.name, p.files.map((f) => f.path)]),
       [
-        ['alpha', ['dev/alpha/kanban/only.md']],
+        ['alpha', ['dev/alpha/docs/only.md']],
         [
           'beta',
           [
-            'dev/beta/kanban/B.md',
-            'dev/beta/kanban/UPPER.MD',
-            'dev/beta/kanban/a-b.md',
-            'dev/beta/kanban/a/b.md',
-            'dev/beta/kanban/sub/deep/more.md',
-            'dev/beta/kanban/z.md',
+            'dev/beta/docs/B.md',
+            'dev/beta/docs/UPPER.MD',
+            'dev/beta/docs/a-b.md',
+            'dev/beta/docs/a/b.md',
+            'dev/beta/docs/sub/deep/more.md',
+            'dev/beta/docs/z.md',
           ],
         ],
       ],
@@ -692,8 +707,8 @@ describe('scan and buildModel', () => {
 
   test('gives duplicates the suffixes -2, -3', () => {
     const root = makeRoot({
-      'dev/p/kanban/sub/dup.md': '- [ ] same\n- [ ] other\n  - [ ] same\n# Later\n- [ ] same\n',
-      'dev/p/kanban/sub/other.md': '- [ ] same\n',
+      'dev/p/docs/sub/dup.md': '- [ ] same\n- [ ] other\n  - [ ] same\n# Later\n- [ ] same\n',
+      'dev/p/docs/sub/other.md': '- [ ] same\n',
     });
     const model = buildModel(scan(root), { root });
     const hash = sha1Prefix('p\nsub/dup.md\nsame');
@@ -728,7 +743,7 @@ describe('renderHtml and fitBoard', () => {
     const scanned = [
       {
         name: 'beat',
-        files: [{ path: 'dev/beat/kanban/a.md', rel: 'a.md', open: parsed.open, done: parsed.done, tasks: parsed.tasks }],
+        files: [{ path: 'dev/beat/docs/a.md', rel: 'a.md', open: parsed.open, done: parsed.done, tasks: parsed.tasks }],
       },
     ];
     return buildModel(scanned, { root: REPO_ROOT, generatedAt: '2026-12-04T14:10:00.000Z' });
@@ -740,7 +755,7 @@ describe('renderHtml and fitBoard', () => {
     assert.ok(html.endsWith('</html>\n'));
     assert.ok(html.includes('<meta charset="utf-8">'));
     assert.ok(html.includes('<meta name="viewport" content="width=device-width, initial-scale=1">'));
-    assert.ok(html.includes(`<title>Kanban ${EM} 残タスク</title>`));
+    assert.ok(html.includes(`<title>Docs ${EM} 残タスク</title>`));
     assert.ok(!html.includes('\r'), 'LF only');
     assert.notEqual(html.charCodeAt(0), 0xfeff, 'no BOM');
     // Nothing external, no storage, no async clipboard, no innerHTML.
@@ -772,7 +787,7 @@ describe('renderHtml and fitBoard', () => {
     for (const label of [
       '残り ',
       ' 件 / 完了 ',
-      '件数が多いため、詳細や長い文を省略しています。/kanban &lt;製品名&gt; で製品を絞ると全文が出ます。',
+      '件数が多いため、詳細や長い文を省略しています。/docs &lt;製品名&gt; で製品を絞ると全文が出ます。',
       '既定の範囲',
       'すべて選ぶ',
       'すべて外す',
@@ -797,7 +812,7 @@ describe('renderHtml and fitBoard', () => {
       SCOPES.map((s) => [s.value, s.label]),
       [
         ['research', '調査のみ（コードは変えない）'],
-        ['plan', '計画まで（kanban に計画を書く）'],
+        ['plan', '計画まで（docs に計画を書く）'],
         ['pr', '実装して PR・CI 合格まで'],
         ['merge', 'マージまで（auto-merge がオンのときだけ。オフなら PR で止まる）'],
       ],
@@ -928,7 +943,7 @@ describe('renderHtml and fitBoard', () => {
     assert.throws(
       () => fitBoard(model),
       (error) => {
-        assert.equal(error.name, 'KanbanError');
+        assert.equal(error.name, 'DocsError');
         const m = /^board too large \((\d+) bytes > 440000\)\. Run with a product name to narrow it\.$/.exec(error.message);
         assert.ok(m, error.message);
         assert.ok(Number(m[1]) > MAX_BOARD_BYTES);
@@ -945,14 +960,14 @@ describe('renderHtml and fitBoard', () => {
 
 describe('formatSelection', () => {
   const generatedAt = new Date(2026, 11, 4, 23, 10, 42).toISOString(); // local time
-  const header2 = '【/kanban の選択】作業 2 件。上から順に、それぞれの［範囲］まで進めてください。';
+  const header2 = '【/docs の選択】作業 2 件。上から順に、それぞれの［範囲］まで進めてください。';
 
   test('formats items with notes, headings and a global note', () => {
     const text = formatSelection({
       items: [
         {
           title: 'Stop で止めても動き出す',
-          path: 'dev/beat/kanban/backlog/backlog.md',
+          path: 'dev/beat/docs/backlog/backlog.md',
           line: 50,
           headings: ['A', 'B'],
           scopeLabel: '実装して PR・CI 合格まで',
@@ -960,7 +975,7 @@ describe('formatSelection', () => {
         },
         {
           title: '一覧の並びを\n   直す',
-          path: 'dev/beat/kanban/ui/tasks.md',
+          path: 'dev/beat/docs/ui/tasks.md',
           line: 7,
           headings: [],
           scopeLabel: '調査のみ（コードは変えない）',
@@ -975,10 +990,10 @@ describe('formatSelection', () => {
       [
         header2,
         '1. ［範囲: 実装して PR・CI 合格まで］Stop で止めても動き出す',
-        '   場所: dev/beat/kanban/backlog/backlog.md:50（見出し: A › B）',
+        '   場所: dev/beat/docs/backlog/backlog.md:50（見出し: A › B）',
         '   メモ: 先に再現手順を確かめる',
         '2. ［範囲: 調査のみ（コードは変えない）］一覧の並びを 直す',
-        '   場所: dev/beat/kanban/ui/tasks.md:7',
+        '   場所: dev/beat/docs/ui/tasks.md:7',
         '全体メモ: 急ぎません',
         '（一覧の作成: 2026-12-04 23:10）',
       ].join('\n'),
@@ -1010,7 +1025,7 @@ describe('formatSelection', () => {
   test('leaves out notes, headings and the global note when they are empty', () => {
     const text = formatSelection({
       items: [
-        { title: 'one', path: 'dev/a/kanban/x.md', line: 1, headings: [], scopeLabel: '計画まで（kanban に計画を書く）', note: '' },
+        { title: 'one', path: 'dev/a/docs/x.md', line: 1, headings: [], scopeLabel: '計画まで（docs に計画を書く）', note: '' },
       ],
       globalNote: ' \n ',
       generatedAt,
@@ -1018,9 +1033,9 @@ describe('formatSelection', () => {
     assert.equal(
       text,
       [
-        '【/kanban の選択】作業 1 件。上から順に、それぞれの［範囲］まで進めてください。',
-        '1. ［範囲: 計画まで（kanban に計画を書く）］one',
-        '   場所: dev/a/kanban/x.md:1',
+        '【/docs の選択】作業 1 件。上から順に、それぞれの［範囲］まで進めてください。',
+        '1. ［範囲: 計画まで（docs に計画を書く）］one',
+        '   場所: dev/a/docs/x.md:1',
         '（一覧の作成: 2026-12-04 23:10）',
       ].join('\n'),
     );
@@ -1035,7 +1050,7 @@ describe('formatSelection', () => {
     assert.equal(
       text,
       [
-        '【/kanban の選択】作業 1 件。上から順に、それぞれの［範囲］まで進めてください。',
+        '【/docs の選択】作業 1 件。上から順に、それぞれの［範囲］まで進めてください。',
         '1. ［範囲: s］t',
         '   場所: p.md:3',
         '（一覧の作成: 2026-12-04 23:10）',
@@ -1046,8 +1061,8 @@ describe('formatSelection', () => {
   test('keeps a single heading and a multi-line global note', () => {
     const text = formatSelection({
       items: [
-        { title: 'a', path: 'dev/a/kanban/x.md', line: 12, headings: ['Only'], scopeLabel: 'S1', note: 'n1' },
-        { title: 'b', path: 'dev/a/kanban/y.md', line: 3, headings: ['X', 'Y', 'Z'], scopeLabel: 'S2', note: '' },
+        { title: 'a', path: 'dev/a/docs/x.md', line: 12, headings: ['Only'], scopeLabel: 'S1', note: 'n1' },
+        { title: 'b', path: 'dev/a/docs/y.md', line: 3, headings: ['X', 'Y', 'Z'], scopeLabel: 'S2', note: '' },
       ],
       globalNote: 'first\r\nsecond',
       generatedAt,
@@ -1057,10 +1072,10 @@ describe('formatSelection', () => {
       [
         header2,
         '1. ［範囲: S1］a',
-        '   場所: dev/a/kanban/x.md:12（見出し: Only）',
+        '   場所: dev/a/docs/x.md:12（見出し: Only）',
         '   メモ: n1',
         '2. ［範囲: S2］b',
-        '   場所: dev/a/kanban/y.md:3（見出し: X › Y › Z）',
+        '   場所: dev/a/docs/y.md:3（見出し: X › Y › Z）',
         '全体メモ: first\nsecond',
         '（一覧の作成: 2026-12-04 23:10）',
       ].join('\n'),
@@ -1068,7 +1083,7 @@ describe('formatSelection', () => {
   });
 
   test('cuts a title to 400 characters plus an ellipsis', () => {
-    const item = { path: 'dev/a/kanban/x.md', line: 1, headings: [], scopeLabel: 'S', note: '' };
+    const item = { path: 'dev/a/docs/x.md', line: 1, headings: [], scopeLabel: 'S', note: '' };
     const long = formatSelection({ items: [{ ...item, title: 'あ'.repeat(450) }], globalNote: '', generatedAt });
     assert.equal(long.split('\n')[1], '1. ［範囲: S］' + 'あ'.repeat(400) + ELLIPSIS);
 
@@ -1085,13 +1100,13 @@ describe('formatSelection', () => {
 
   test('numbers every item and pads the time', () => {
     const items = [];
-    for (let i = 1; i <= 12; i++) items.push({ title: `t${i}`, path: 'dev/a/kanban/x.md', line: i, headings: [], scopeLabel: 'S', note: '' });
+    for (let i = 1; i <= 12; i++) items.push({ title: `t${i}`, path: 'dev/a/docs/x.md', line: i, headings: [], scopeLabel: 'S', note: '' });
     const text = formatSelection({ items, globalNote: '', generatedAt: new Date(2027, 0, 5, 3, 4, 0).toISOString() });
     const lines = text.split('\n');
     assert.equal(lines.length, 1 + 12 * 2 + 1);
-    assert.equal(lines[0], '【/kanban の選択】作業 12 件。上から順に、それぞれの［範囲］まで進めてください。');
+    assert.equal(lines[0], '【/docs の選択】作業 12 件。上から順に、それぞれの［範囲］まで進めてください。');
     assert.equal(lines[19], '10. ［範囲: S］t10');
-    assert.equal(lines[20], '   場所: dev/a/kanban/x.md:10');
+    assert.equal(lines[20], '   場所: dev/a/docs/x.md:10');
     assert.equal(lines[25], '（一覧の作成: 2027-01-05 03:04）');
   });
 
@@ -1102,7 +1117,7 @@ describe('formatSelection', () => {
   test('works when evaluated on its own, as it is inside the page', () => {
     const standalone = vm.runInNewContext(`(${formatSelection.toString()})`);
     const input = {
-      items: [{ title: 'x', path: 'dev/a/kanban/x.md', line: 2, headings: ['H'], scopeLabel: 'S', note: 'n' }],
+      items: [{ title: 'x', path: 'dev/a/docs/x.md', line: 2, headings: ['H'], scopeLabel: 'S', note: 'n' }],
       globalNote: 'g',
       generatedAt,
     };
@@ -1116,7 +1131,7 @@ describe('formatSelection', () => {
 
 describe('CLI', () => {
   const tree = {
-    'dev/alpha/kanban/todo.md': [
+    'dev/alpha/docs/todo.md': [
       '# Todo',
       '- [ ] first task',
       '- [x] finished',
@@ -1124,8 +1139,8 @@ describe('CLI', () => {
       `- [ ] ${'w'.repeat(150)}`,
       '',
     ].join('\n'),
-    'dev/alpha/kanban/topic/more.md': '- [ ] another\n  with detail\n',
-    'dev/beta/kanban/b.md': '- [ ] beta task\n- [x] beta done\n',
+    'dev/alpha/docs/topic/more.md': '- [ ] another\n  with detail\n',
+    'dev/beta/docs/b.md': '- [ ] beta task\n- [x] beta done\n',
   };
 
   test('build writes the board and prints one BOARD line', () => {
@@ -1135,7 +1150,7 @@ describe('CLI', () => {
     assert.equal(res.stderr, '');
     const m = /^BOARD (.+) \((\d+) open tasks, (\d+) files, (\d+) products\)\n$/.exec(res.stdout);
     assert.ok(m, res.stdout);
-    const expected = path.join(root, 'tmp', 'kanban', 'board.html');
+    const expected = path.join(root, 'tmp', 'docs', 'board.html');
     assert.equal(m[1], expected.replace(/\\/g, '/'));
     assert.ok(path.isAbsolute(m[1]));
     assert.deepEqual([m[2], m[3], m[4]], ['5', '3', '2']);
@@ -1156,7 +1171,7 @@ describe('CLI', () => {
     const built = runCli(['build', 'plans', '--root', root]);
     assert.equal(built.status, 0, built.stderr);
     assert.match(built.stdout, /\(1 open tasks, 1 files, 1 products\)\n$/);
-    const html = fs.readFileSync(path.join(root, 'tmp', 'kanban', 'board.html'), 'utf8');
+    const html = fs.readFileSync(path.join(root, 'tmp', 'docs', 'board.html'), 'utf8');
     assert.deepEqual(
       JSON.parse(dataBlock(html)).products.map((p) => p.name),
       ['plans'],
@@ -1176,7 +1191,7 @@ describe('CLI', () => {
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout, `BOARD ${out.replace(/\\/g, '/')} (1 open tasks, 1 files, 1 products)\n`);
     assert.ok(fs.existsSync(out));
-    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'kanban', 'board.html')), 'the default file is not written');
+    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'docs', 'board.html')), 'the default file is not written');
     const model = JSON.parse(dataBlock(fs.readFileSync(out, 'utf8')));
     assert.deepEqual(
       model.products.map((p) => p.name),
@@ -1186,20 +1201,20 @@ describe('CLI', () => {
 
   test('build prints EMPTY, writes nothing and removes a stale default board', () => {
     const root = makeRoot({
-      'dev/alpha/kanban/done.md': '- [x] all done\n',
-      'tmp/kanban/board.html': 'stale',
-      'tmp/kanban/other.txt': 'kept',
+      'dev/alpha/docs/done.md': '- [x] all done\n',
+      'tmp/docs/board.html': 'stale',
+      'tmp/docs/other.txt': 'kept',
     });
     const res = runCli(['build', '--root', root]);
     assert.equal(res.status, 0, res.stderr);
-    assert.equal(res.stdout, 'EMPTY (no open tasks under plans/ or dev/*/kanban)\n');
-    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'kanban', 'board.html')));
-    assert.ok(fs.existsSync(path.join(root, 'tmp', 'kanban', 'other.txt')));
+    assert.equal(res.stdout, 'EMPTY (no open tasks under plans/ or dev/*/docs)\n');
+    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'docs', 'board.html')));
+    assert.ok(fs.existsSync(path.join(root, 'tmp', 'docs', 'other.txt')));
 
     const bare = makeRoot({});
     const res2 = runCli(['build', '--root', bare]);
     assert.equal(res2.status, 0, res2.stderr);
-    assert.equal(res2.stdout, 'EMPTY (no open tasks under plans/ or dev/*/kanban)\n');
+    assert.equal(res2.stdout, 'EMPTY (no open tasks under plans/ or dev/*/docs)\n');
     assert.ok(!fs.existsSync(path.join(bare, 'tmp')), 'nothing is created');
   });
 
@@ -1209,12 +1224,12 @@ describe('CLI', () => {
       lines.push(`- [ ] タスク ${i}`);
       for (let j = 0; j < 4; j++) lines.push('  ' + 'あ'.repeat(149));
     }
-    const root = makeRoot({ 'dev/alpha/kanban/big.md': lines.join('\n') + '\n' });
+    const root = makeRoot({ 'dev/alpha/docs/big.md': lines.join('\n') + '\n' });
     const res = runCli(['build', '--root', root]);
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /^BOARD .+ \(300 open tasks, 1 files, 1 products\)\n$/);
     assert.match(res.stderr, /^WARNING: /);
-    const html = fs.readFileSync(path.join(root, 'tmp', 'kanban', 'board.html'), 'utf8');
+    const html = fs.readFileSync(path.join(root, 'tmp', 'docs', 'board.html'), 'utf8');
     assert.ok(Buffer.byteLength(html, 'utf8') <= MAX_BOARD_BYTES);
     const model = JSON.parse(dataBlock(html));
     assert.deepEqual(model.truncated, { details: true, titles: false });
@@ -1224,7 +1239,7 @@ describe('CLI', () => {
   test('build fails with exit 1 when the board cannot fit', () => {
     const lines = [];
     for (let i = 0; i < 1500; i++) lines.push(`- [ ] ${i} ${'長'.repeat(100)}`);
-    const root = makeRoot({ 'dev/alpha/kanban/huge.md': lines.join('\n') + '\n' });
+    const root = makeRoot({ 'dev/alpha/docs/huge.md': lines.join('\n') + '\n' });
     const res = runCli(['build', '--root', root]);
     assert.equal(res.status, 1);
     assert.equal(res.stdout, '');
@@ -1239,18 +1254,18 @@ describe('CLI', () => {
     assert.equal(
       res.stdout,
       [
-        'dev/alpha/kanban/todo.md:2  [-] first task',
-        'dev/alpha/kanban/todo.md:4  [L] sized',
-        `dev/alpha/kanban/todo.md:5  [-] ${'w'.repeat(100)}`,
-        'dev/alpha/kanban/topic/more.md:1  [-] another',
-        'dev/beta/kanban/b.md:1  [-] beta task',
+        'dev/alpha/docs/todo.md:2  [-] first task',
+        'dev/alpha/docs/todo.md:4  [L] sized',
+        `dev/alpha/docs/todo.md:5  [-] ${'w'.repeat(100)}`,
+        'dev/alpha/docs/topic/more.md:1  [-] another',
+        'dev/beta/docs/b.md:1  [-] beta task',
         'TOTAL 5 open, 2 done',
         '',
       ].join('\n'),
     );
     const one = runCli(['list', 'beta', '--root', root]);
     assert.equal(one.status, 0, one.stderr);
-    assert.equal(one.stdout, 'dev/beta/kanban/b.md:1  [-] beta task\nTOTAL 1 open, 1 done\n');
+    assert.equal(one.stdout, 'dev/beta/docs/b.md:1  [-] beta task\nTOTAL 1 open, 1 done\n');
     assert.ok(!fs.existsSync(path.join(root, 'tmp')), 'list writes nothing');
   });
 
@@ -1270,14 +1285,14 @@ describe('CLI', () => {
     assert.equal(model.products[0].files[0].tasks[1].size, 'L');
   });
 
-  test('clean removes tmp/kanban and nothing else', () => {
+  test('clean removes tmp/docs and nothing else', () => {
     const root = makeRoot({ ...tree, 'tmp/keep/me.txt': 'keep' });
     assert.equal(runCli(['build', '--root', root]).status, 0);
-    assert.ok(fs.existsSync(path.join(root, 'tmp', 'kanban', 'board.html')));
+    assert.ok(fs.existsSync(path.join(root, 'tmp', 'docs', 'board.html')));
     const first = runCli(['clean', '--root', root]);
     assert.equal(first.status, 0, first.stderr);
     assert.equal(first.stdout, 'CLEANED\n');
-    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'kanban')));
+    assert.ok(!fs.existsSync(path.join(root, 'tmp', 'docs')));
     assert.ok(fs.existsSync(path.join(root, 'tmp', 'keep', 'me.txt')));
     const second = runCli(['clean', '--root', root]);
     assert.equal(second.status, 0, second.stderr);
@@ -1289,23 +1304,23 @@ describe('CLI', () => {
     const built = runCli(['build', 'plans'], session);
     assert.equal(built.status, 0, built.stderr);
     const m = /^BOARD (.+?) \(/.exec(built.stdout);
-    if (m) assert.equal(path.resolve(m[1]), path.join(session, 'tmp', 'kanban', 'board.html'));
+    if (m) assert.equal(path.resolve(m[1]), path.join(session, 'tmp', 'docs', 'board.html'));
     else assert.match(built.stdout, /^EMPTY/);
-    const own = path.join(session, 'tmp', 'kanban', 'own.txt');
+    const own = path.join(session, 'tmp', 'docs', 'own.txt');
     fs.mkdirSync(path.dirname(own), { recursive: true });
     fs.writeFileSync(own, 'not ours');
     assert.equal(runCli(['clean'], session).stdout, 'CLEANED\n');
     assert.ok(fs.existsSync(own), 'a folder that holds other files keeps them');
-    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'kanban', 'board.html')));
+    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'docs', 'board.html')));
     fs.rmSync(own);
     assert.equal(runCli(['clean'], session).stdout, 'CLEANED\n');
-    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'kanban')));
+    assert.ok(!fs.existsSync(path.join(session, 'tmp', 'docs')));
     assert.ok(fs.existsSync(path.join(session, 'tmp', 'keep', 'me.txt')));
   });
 
-  test('clean refuses a tmp/kanban that points outside tmp', (t) => {
+  test('clean refuses a tmp/docs that points outside tmp', (t) => {
     const root = makeRoot({ 'precious/data.txt': 'do not delete', 'tmp/.keep': '' });
-    if (!makeDirLink(path.join(root, 'precious'), path.join(root, 'tmp', 'kanban'))) {
+    if (!makeDirLink(path.join(root, 'precious'), path.join(root, 'tmp', 'docs'))) {
       t.skip('directory links cannot be created here');
       return;
     }
@@ -1335,9 +1350,9 @@ describe('CLI', () => {
       const res = runCli(args);
       assert.equal(res.status, 2, `exit code for ${JSON.stringify(args)}`);
       assert.equal(res.stdout, '');
-      assert.ok(res.stderr.includes('kanban.mjs build'), 'usage is printed');
-      assert.ok(res.stderr.includes('kanban.mjs list'));
-      assert.ok(res.stderr.includes('kanban.mjs clean'));
+      assert.ok(res.stderr.includes('docs.mjs build'), 'usage is printed');
+      assert.ok(res.stderr.includes('docs.mjs list'));
+      assert.ok(res.stderr.includes('docs.mjs clean'));
     }
     assert.ok(!fs.existsSync(path.join(root, 'tmp')), 'nothing was written');
   });

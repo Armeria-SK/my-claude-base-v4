@@ -14,22 +14,22 @@ claude        # このフォルダで起動
 | 場所 | 中身 | GitHub |
 |---|---|---|
 | `dev/<製品名>/` | 製品。それぞれ独立した git リポジトリ | 製品ごとのリポジトリへ |
-| `dev/<製品名>/kanban/` | その製品の計画・仕様・調査・残作業 | 上げない（ローカルで履歴管理） |
+| `dev/<製品名>/docs/` | その製品の計画・仕様・調査・残作業 | 上げない（ローカルで履歴管理） |
 | `plans/` | ハーネスそのものや製品をまたぐ資料と残作業 | 上げない（ローカルで履歴管理） |
 | `tmp/<議題>/` | 一時作業。終わったら消す | 上げない |
 
-`plans/` と各 `kanban/` は、フォルダごとに独立したローカル専用の git リポジトリです（ブランチ名 `local`、リモートなし、push は必ず拒否）。
+`plans/` と各 `docs/` は、フォルダごとに独立したローカル専用の git リポジトリです（ブランチ名 `local`、リモートなし、push は必ず拒否）。
 
 ```bash
-node .claude/scripts/docs-repo.mjs init dev/<製品名>/kanban   # 作る
+node .claude/scripts/docs-repo.mjs init dev/<製品名>/docs   # 作る
 node .claude/scripts/docs-repo.mjs save plans                 # 変更を履歴に残す
 node .claude/scripts/docs-repo.mjs status                     # 全フォルダの状態
 ```
 
 資料は議題に合うフォルダをその都度作って入れ、古くなったら直す・`_archive/` へ移す・消す、までを Claude が言われなくても行います（決まりは [CLAUDE.md](CLAUDE.md)）。
 
-### 作業の状態は kanban と plans だけで持つ
-残作業は資料の中の 1 行で表します。製品の作業はその製品の `kanban/`、ハーネスや製品をまたぐ作業は `plans/` に書きます。
+### 作業の状態は docs と plans だけで持つ
+残作業は資料の中の 1 行で表します。製品の作業はその製品の `docs/`、ハーネスや製品をまたぐ作業は `plans/` に書きます。
 
 ```markdown
 - [ ] カートの合計に送料が入らない — src/cart/total.ts · S · 2026-12-01
@@ -58,8 +58,8 @@ node .claude/scripts/docs-repo.mjs status                     # 全フォルダ�
 - モデルの指定を省いた補助エージェントは、メインが Fable でも Fable を引き継がず Opus で動きます（`settings.json` の `CLAUDE_CODE_SUBAGENT_MODEL`。指定漏れの受け皿で、振り分けの代わりではありません）。
 
 ## コマンド
-- `/kanban [製品名|plans]` — kanban と plans の残作業（`- [ ] …` の行）を 1 枚のページにまとめてブラウザで開きます。やる作業と「どこまで進めるか」を選び、コピーしてセッションに貼り付けると、その内容で作業が始まります。
-- `/save-session` — 区切りで作業の状態（完了・途中）を kanban と plans に書き戻し、資料を手入れして履歴に保存し、短い報告を出します。
+- `/docs [製品名|plans]` — docs と plans の残作業（`- [ ] …` の行）を 1 枚のページにまとめてブラウザで開きます。やる作業と「どこまで進めるか」を選び、コピーしてセッションに貼り付けると、その内容で作業が始まります。
+- `/save-session` — 区切りで作業の状態（完了・途中）を docs と plans に書き戻し、資料を手入れして履歴に保存し、短い報告を出します。
 - `/resume-session` — `途中:` の付いた作業と git の状態を突き合わせ、どこから再開するかを確認します。
 - `/auto-merge on|off|status` — 持ち主だけが入れられる切り替え。オンの間、CI が通った製品の PR を自動でマージします（CI が無い製品は対象外。ハーネスそのものの PR も対象外）。
 - `/env-copy on|off|status` — 持ち主だけが入れられる切り替え。製品の `.env` を worktree にコピーしてよいか。
@@ -82,7 +82,7 @@ node .claude/scripts/docs-repo.mjs status                     # 全フォルダ�
 このほか、セッション開始時に「ハーネスのルート・切り替えの状態・`途中:` の付いた作業・資料フォルダの概況・`tmp/` の残り物」を自動で読み込みます。
 
 ## ブランチ名と PR
-- ブランチ名は `YYYY-MM-DD-<短い英語の題名>`（作業を始めた日と題名。例: `2026-12-05-unify-kanban`）。
+- ブランチ名は `YYYY-MM-DD-<短い英語の題名>`（作業を始めた日と題名。例: `2026-12-05-unify-docs`）。
 - PR の題名・本文・コメントは持ち主と話している言葉（日本語）で書きます。コミットメッセージは英語です。
 - コミットと PR に Claude の署名行は付けません（`settings.json` の `attribution`）。
 

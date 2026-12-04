@@ -19,8 +19,8 @@
       "Bash(node \"$CLAUDE_PROJECT_DIR/.claude/scripts/auto-merge.mjs\" check *)",
       "Bash(node *.claude/scripts/docs-repo.mjs*)",
       "PowerShell(node *.claude/scripts/docs-repo.mjs*)",
-      "Bash(node *.claude/scripts/kanban.mjs*)",
-      "PowerShell(node *.claude/scripts/kanban.mjs*)",
+      "Bash(node *.claude/scripts/docs.mjs*)",
+      "PowerShell(node *.claude/scripts/docs.mjs*)",
       "Bash(node *.claude/scripts/validate.mjs*)",
       "PowerShell(node *.claude/scripts/validate.mjs*)",
       "Bash(gh pr checks *)",
@@ -59,6 +59,15 @@
       }
     ],
     "PreToolUse": [
+      {
+        "matcher": "mcp__ccd_turn__wrap_up|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/check-reply-language.js\" enforce"
+          }
+        ]
+      },
       {
         "matcher": "Bash|PowerShell",
         "hooks": [

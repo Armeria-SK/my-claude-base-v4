@@ -10,7 +10,7 @@
 次を実行する。`<ハーネスのルート>` は絶対パスで書く。
 
 ```
-node "<ハーネスのルート>/.claude/scripts/kanban.mjs" list --json
+node "<ハーネスのルート>/.claude/scripts/docs.mjs" list --json
 ```
 
 出てきた作業のうち、`progress`（`途中:` の行の中身）が付いているものを「前回の続き」として拾う。同じものはセッション開始時に IN PROGRESS として渡されている。足りていれば再実行は要らない。
